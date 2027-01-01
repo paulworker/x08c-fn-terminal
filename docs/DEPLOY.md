@@ -1,0 +1,160 @@
+# 部署 NAS 侧服务
+
+飞牛终端 App 本身不包含任何密钥或账号信息，所有服务都运行在你自己的 NAS 上。本文说明如何部署两个可选的桥接服务；只使用 App 的首页 / 设置 / 监控功能时，只需要运行 Glances。
+
+## 1. 飞牛市场桥接（market_bridge.py，默认端口 3014）
+
+这个桥接负责两件事：
+
+1. 用 `trim-cli` 的已保存登录会话查询飞牛应用中心（分类、商店列表、已安装应用、系统更新状态）；
+2. 用 `sudo -n appcenter-cli install <应用名>` 执行一键安装。
+
+它只依赖 Python 3 标准库，单文件即可运行。
+
+### 1.1 准备文件
+
+在 NAS 上创建目录（示例为 `/vol1/1000/docker/x08c-market`）：
+
+```bash
+mkdir -p /vol1/1000/docker/x08c-market/bin
+cd /vol1/1000/docker/x08c-market
+
+# 从本仓库复制桥接服务
+cp /path/to/x08c-fn-terminal/server/market_bridge.py ./bridge.py
+
+# 放入 fnOS 的 trim-cli（本仓库不附带该二进制，需从你的 fnOS 环境获取）
+# 假设已放到 ./bin/trim-cli
+chmod +x ./bin/trim-cli
+```
+
+### 1.2 保存 trim-cli 登录会话
+
+`trim-cli` 连接 fnOS 的 WebSocket 接口（默认 `:5666`）需要已登录会话。使用文件会话存储，并完成一次登录（含二次验证）：
+
+```bash
+cd /vol1/1000/docker/x08c-market
+export TRIM_CLI_SESSION_STORAGE=file
+
+# 检查 trim-cli 是否可用（具体登录子命令以你的 trim-cli 版本为准）
+./bin/trim-cli --host 192.168.1.10 --port 5666 --scheme ws --allow-insecure-ws app --help
+./bin/trim-cli --host 192.168.1.10 --port 5666 --scheme ws --allow-insecure-ws app store list | head -c 300
+```
+
+按 `trim-cli` 的登录流程（账号密码 + 6 位动态码）完成一次登录，会话文件会保存在 `./bin/` 同目录。之后桥接进程会自动复用这个会话，不需要每次输入动态码。
+
+> 安全提示：`bin/` 下的会话文件等价于你的 fnOS 登录态，请确保权限为仅本人可读，且不要提交到任何仓库。
+
+### 1.3 配置 appcenter-cli 免密 sudo
+
+一键安装由桥接通过 `sudo -n /usr/local/bin/appcenter-cli install <appName>` 调用。为运行桥接的用户（示例为 `youruser`）添加最小权限：
+
+```bash
+# 用 visudo 或新建 /etc/sudoers.d/x08c-market：
+youruser ALL=(root) NOPASSWD: /usr/local/bin/appcenter-cli
+```
+
+如果你的系统里 `appcenter-cli` 路径不同，通过环境变量 `APPCENTER_CLI` 指定即可。
+
+### 1.4 启动桥接
+
+```bash
+cd /vol1/1000/docker/x08c-market
+
+export X08C_MARKET_DIR=/vol1/1000/docker/x08c-market
+export TRIM_CLI=/vol1/1000/docker/x08c-market/bin/trim-cli
+export FNOS_HOST=192.168.1.10      # 你的飞牛 NAS 地址
+export FNOS_PORT=5666
+export BRIDGE_PORT=3014
+export BIND_ADDR=0.0.0.0
+
+nohup python3 bridge.py >> bridge.log 2>&1 &
+```
+
+验证：
+
+```bash
+curl http://127.0.0.1:3014/api/health
+curl http://127.0.0.1:3014/api/system
+curl "http://127.0.0.1:3014/api/market/meta"
+```
+
+然后在 App「设置」里确认市场桥接地址为 `http://<NAS_IP>:3014`（如果 App 之前没有这个字段，可写入 SharedPreferences 的 `market_url`，或在设置页面查看）。
+
+### 1.5 环境变量
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `X08C_MARKET_DIR` | `/vol1/1000/docker/x08c-market` | 工作目录（存放 `bridge.log`、`store_cache.json` 与会话文件） |
+| `TRIM_CLI` | `$X08C_MARKET_DIR/bin/trim-cli` | trim-cli 可执行文件 |
+| `APPCENTER_CLI` | `/usr/local/bin/appcenter-cli` | appcenter-cli 可执行文件 |
+| `FNOS_HOST` | `192.168.1.10` | 飞牛 NAS 地址（请改成你的） |
+| `FNOS_PORT` | `5666` | fnOS Web 端口 |
+| `BRIDGE_PORT` | `3014` | 桥接监听端口 |
+| `BIND_ADDR` | `0.0.0.0` | 监听地址；只允许本机访问时可设为 `127.0.0.1` |
+| `FNOS_VERSION_FILE` | `/usr/trim/etc/version` | 当前系统版本文件 |
+
+### 1.6 可选的 systemd 服务
+
+如果 NAS 支持 systemd，可创建 `/etc/systemd/system/x08c-market.service`：
+
+```ini
+[Unit]
+Description=X08C FnTerminal Market Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/vol1/1000/docker/x08c-market
+Environment=X08C_MARKET_DIR=/vol1/1000/docker/x08c-market
+Environment=TRIM_CLI=/vol1/1000/docker/x08c-market/bin/trim-cli
+Environment=FNOS_HOST=192.168.1.10
+Environment=FNOS_PORT=5666
+Environment=BRIDGE_PORT=3014
+ExecStart=/usr/bin/python3 /vol1/1000/docker/x08c-market/bridge.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now x08c-market.service
+```
+
+> 安全提醒：桥接服务本身没有鉴权，只适合放在家庭局域网内。**不要**把 3014 端口映射到公网；一键安装拥有安装应用的权限，请自行评估信任边界。
+
+## 2. 网易云音乐 API 桥接（Docker，默认端口 3010）
+
+项目使用开源镜像 `binaryify/netease_cloud_music_api` 作为网易云接口代理：
+
+```bash
+cd server/netease
+docker compose up -d
+# 默认映射 3010:3000；如镜像实际监听端口不同，请调整 docker-compose.yml
+curl http://127.0.0.1:3010/banner | head -c 200
+```
+
+登录网易云 VIP 账号（扫码 / 手机号登录由该镜像的接口完成），拿到包含 `MUSIC_U=...` 的 Cookie 后：
+
+- 在 App 里打开曲库，网易云数据的请求会携带 `ncm_cookie`；
+- 目前 App 没有内置扫码登录界面，需要把 Cookie 写入设备本地配置（见 `app/config/fnterm_prefs.example.xml` 的 `ncm_cookie`，**只写入你的设备，不要提交到任何地方**）。
+
+> 说明：`/song/url/v1` 容易被网易云风控返回 `-460`，本项目的 App 使用 `/song/url` 获取播放地址；VIP 歌曲需要有效 Cookie，版权限制由网易云决定。
+
+## 3. Glances 监控（默认端口 61208）
+
+在 NAS 上以 Web 模式运行 Glances 即可，App 直接请求 Glances v4 REST API（`/api/4/cpu`、`/api/4/mem`、`/api/4/sensors` 等）。App 设置中的「Glances 监控地址」填 `http://<NAS_IP>:61208`。
+
+## 4. 天气
+
+App 使用 Open-Meteo 免费接口，无需 API Key；在设置里填城市名和经纬度即可（默认重庆 `29.563, 106.551`）。设备需要能访问外网 `api.open-meteo.com`。
+
+## 5. 常见问题
+
+- **市场显示「未连接飞牛市场服务」**：检查 `market_url` 是否指向桥接 `:3014`、NAS 防火墙是否允许该端口、`bridge.log` 是否报错。
+- **市场读取失败 / 401**：trim-cli 会话过期，重新完成一次登录并重启桥接。
+- **一键安装失败**：检查 sudoers 配置、`APPCENTER_CLI` 路径以及 `bridge.log` 中的安装输出。
+- **系统更新检查失败**：确认 `trim-cli raw appcgi.updatemgr.v1.status.get` 在 NAS 本机可用（需要已登录会话）。

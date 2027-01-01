@@ -1,0 +1,25 @@
+# 构建产物与本地文件
+.build/
+build/
+*.apk.idsig
+*.log
+
+# 密钥与隐私配置（绝对不要提交）
+*.keystore
+*.jks
+app/config/fnterm_prefs.xml
+app/config/*.local.xml
+server/store_cache.json
+server/bridge.log
+server/*.session
+server/bin/
+
+# IDE / 系统
+.idea/
+.vscode/
+*.iml
+local.properties
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc

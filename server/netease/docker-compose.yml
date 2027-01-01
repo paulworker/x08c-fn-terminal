@@ -1,0 +1,10 @@
+# 网易云音乐 API 桥接（binaryify/netease_cloud_music_api）
+# 启动：docker compose up -d
+# 说明：镜像默认监听容器内 3000 端口，这里映射到宿主机 3010；如镜像版本端口不同请自行调整。
+services:
+  x08c-ncm-api:
+    image: binaryify/netease_cloud_music_api:latest
+    container_name: x08c-ncm-api
+    restart: unless-stopped
+    ports:
+      - "3010:3000"

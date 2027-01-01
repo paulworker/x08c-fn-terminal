@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+<!--
+  飞牛终端配置示例（Android SharedPreferences: /data/data/com.x08c.fnterminal/shared_prefs/fnterm.xml）
+  不要提交真实 Cookie / 账号信息到任何仓库！
+  也可以直接在 App「设置」页面里填写服务器地址，不需要手动改这个文件。
+-->
+<map>
+    <string name="fnos_url">http://192.168.1.10:5666</string>
+    <string name="music_url">http://192.168.1.10:5666</string>
+    <string name="ncm_url">http://192.168.1.10:3010</string>
+    <string name="market_url">http://192.168.1.10:3014</string>
+    <string name="glances_url">http://192.168.1.10:61208</string>
+    <string name="weather_city">重庆</string>
+    <string name="weather_lat">29.563</string>
+    <string name="weather_lon">106.551</string>
+    <string name="theme_dark">false</string>
+    <string name="lyric_scale">1.0</string>
+    <string name="default_tab">home</string>
+    <!-- 网易云 VIP Cookie（仅本地保存，切勿提交到仓库）： -->
+    <string name="ncm_cookie"></string>
+</map>
