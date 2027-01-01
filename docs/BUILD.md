@@ -22,7 +22,7 @@ export KEY_ALIAS='your-key-alias'
 export KEY_PASS='your-key-password'
 
 bash scripts/build_apk.sh
-# 输出：app/dist/x08c-fn-terminal-v2.4.4.apk
+# 输出：app/dist/x08c-fn-terminal-v2.5.3.apk
 ```
 
 ## 手动构建步骤
@@ -60,11 +60,11 @@ cp "$WORK/dexout/classes.dex" "$WORK/classes.dex"
 "$JAVA_HOME/bin/java" -jar "$BT/lib/apksigner.jar" sign \
   --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" \
   --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
-  --out app/dist/x08c-fn-terminal-v2.4.4.apk "$WORK/aligned.apk"
+  --out app/dist/x08c-fn-terminal-v2.5.3.apk "$WORK/aligned.apk"
 
 # 5. 校验签名
 "$JAVA_HOME/bin/java" -jar "$BT/lib/apksigner.jar" verify --print-certs \
-  app/dist/x08c-fn-terminal-v2.4.4.apk
+  app/dist/x08c-fn-terminal-v2.5.3.apk
 ```
 
 ## 签名密钥说明
@@ -83,12 +83,12 @@ keytool -genkeypair -v -keystore my-release.keystore -alias mykey \
 修改 `app/AndroidManifest.xml` 中：
 
 - `android:versionCode`：整数，每次发布 +1
-- `android:versionName`：展示版本号，例如 `2.4.4`
+- `android:versionName`：展示版本号，例如 `2.5.0`
 
 ## 调试
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.4.4.apk
+adb install -r app/dist/x08c-fn-terminal-v2.5.3.apk
 adb shell am start -n com.x08c.fnterminal/.MainActivity
 adb logcat -s AndroidRuntime | tail -n 50
 ```

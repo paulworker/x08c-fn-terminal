@@ -84,6 +84,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Theme.init(this);
+        AlarmScheduler.rescheduleAll(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         player = MusicPlayerManager.get(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -432,9 +433,9 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         final EditText eGla = addField(box, "Glances 监控地址（默认 :61208）", prefs.getString("glances_url", DEF_GLANCES), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         final EditText eMus = addField(box, "飞牛音乐服务器地址（默认 :5666）", prefs.getString("music_url", DEF_MUSIC), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         final EditText eNcm = addField(box, "网易云桥接地址（默认 192.168.1.10:3010）", prefs.getString("ncm_url", "http://192.168.1.10:3010"), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        final EditText eCity = addField(box, "天气城市名（默认 重庆）", prefs.getString("weather_city", "重庆"), InputType.TYPE_CLASS_TEXT);
-        final EditText eLat = addField(box, "天气纬度（默认 29.563）", prefs.getString("weather_lat", "29.563"), InputType.TYPE_CLASS_TEXT);
-        final EditText eLon = addField(box, "天气经度（默认 106.551）", prefs.getString("weather_lon", "106.551"), InputType.TYPE_CLASS_TEXT);
+        final EditText eCity = addField(box, "天气城市名（默认 上海）", prefs.getString("weather_city", "上海"), InputType.TYPE_CLASS_TEXT);
+        final EditText eLat = addField(box, "天气纬度（默认 31.230）", prefs.getString("weather_lat", "31.230"), InputType.TYPE_CLASS_TEXT);
+        final EditText eLon = addField(box, "天气经度（默认 121.474）", prefs.getString("weather_lon", "121.474"), InputType.TYPE_CLASS_TEXT);
 
         TextView lbl = new TextView(this);
         lbl.setText("启动时默认显示");
@@ -486,9 +487,9 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
                                 .putString("glances_url", normalizeUrl(eGla.getText().toString(), DEF_GLANCES))
                                 .putString("music_url", newMusic)
                                 .putString("ncm_url", normalizeUrl(eNcm.getText().toString(), "http://192.168.1.10:3010"))
-                                .putString("weather_city", eCity.getText().toString().trim().isEmpty() ? "重庆" : eCity.getText().toString().trim())
-                                .putString("weather_lat", eLat.getText().toString().trim().isEmpty() ? "29.563" : eLat.getText().toString().trim())
-                                .putString("weather_lon", eLon.getText().toString().trim().isEmpty() ? "106.551" : eLon.getText().toString().trim())
+                                .putString("weather_city", eCity.getText().toString().trim().isEmpty() ? "上海" : eCity.getText().toString().trim())
+                                .putString("weather_lat", eLat.getText().toString().trim().isEmpty() ? "31.230" : eLat.getText().toString().trim())
+                                .putString("weather_lon", eLon.getText().toString().trim().isEmpty() ? "121.474" : eLon.getText().toString().trim())
                                 .putString("default_tab", rbMusic.isChecked() ? "music" : (rbMonitor.isChecked() ? "monitor" : "home"))
                                 .apply();
                         if (!oldMusic.equals(newMusic)) player.logout();

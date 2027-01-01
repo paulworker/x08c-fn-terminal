@@ -152,7 +152,7 @@ curl http://127.0.0.1:3010/banner | head -c 200
 
 ## 4. 天气
 
-App 使用 Open-Meteo 免费接口，无需 API Key；在设置里填城市名和经纬度即可（默认重庆 `29.563, 106.551`）。设备需要能访问外网 `api.open-meteo.com`。
+App 使用 Open-Meteo 免费接口，无需 API Key；在设置里填城市名和经纬度即可（示例默认上海 `31.230, 121.474`（本地使用请在 App 设置中改为自己的城市/经纬度或保留真机默认值））。设备需要能访问外网 `api.open-meteo.com`。
 
 ## 5. 常见问题
 
@@ -160,3 +160,45 @@ App 使用 Open-Meteo 免费接口，无需 API Key；在设置里填城市名�
 - **市场读取失败 / 401**：trim-cli 会话过期，重新完成一次登录并重启桥接。
 - **一键安装失败**：检查 sudoers 配置、`APPCENTER_CLI` 路径以及 `bridge.log` 中的安装输出。
 - **系统更新检查失败**：确认 `trim-cli raw appcgi.updatemgr.v1.status.get` 在 NAS 本机可用（需要已登录会话）。
+
+
+### GPU 使用率与温度（可选，`:3014` 的 `/api/gpu`）
+
+监控页的 GPU 卡片不需要 root 或额外软件包，桥接直接读取内核 sysfs：
+
+- 使用率：`/sys/class/drm/card0/power/rc6_residency_ms`（i915 核显 RC6 空闲驻留毫秒数），按两次采样的差值估算 `100 × (1 − ΔRC6/Δt)`。仅 Intel i915 核显适用；其他平台或没有该节点时返回 `usage: null`。
+- 温度：优先 `/sys/class/thermal/thermal_zone*/type` 为 `x86_pkg_temp` 的温度，其次 `hwmon*/name=coretemp` 的 `temp1_input`。Intel 核显与 CPU 同封装，没有独立 GPU 温度传感器时显示的是封装温度，界面标注「iGPU · 封装温度与 CPU 共用」。
+- 验证：`curl -s http://127.0.0.1:3014/api/gpu` 应返回 `{"ok": true, "usage": ..., "temp": ...}`。
+- 若桥接用户无法读取上述 sysfs 文件，请检查文件权限（通常为 444，普通用户可读）。
+
+### 硬盘温度与健康度（可选，`:3014` 的 `/api/disks`）
+
+首页「飞牛 NAS 状态」卡需要 NAS 提供只读 SMART 查询。`smartctl` 需要 root 权限读取 `/dev/sdX`，桥接本身不保存密码，而是通过一个只读包装脚本 + sudoers 精确授权：
+
+```bash
+# 1) 只读查询脚本（root:root, 755）
+sudo tee /usr/local/bin/x08c-disk-health >/dev/null <<'SH'
+#!/bin/sh
+# Read-only disk SMART query helper for x08c-market bridge.
+case "$1" in
+  /dev/sd[a-z]) ;;
+  *) echo "invalid device" >&2; exit 2 ;;
+esac
+exec /usr/sbin/smartctl -j -H -A -i -n standby "$1"
+SH
+sudo chmod 755 /usr/local/bin/x08c-disk-health
+
+# 2) sudoers 精确授权（把 YOUR_USER 换成运行 bridge.py 的用户，440 权限）
+echo 'YOUR_USER ALL=(root) NOPASSWD: /usr/local/bin/x08c-disk-health' | sudo tee /etc/sudoers.d/x08c-disks >/dev/null
+sudo chmod 440 /etc/sudoers.d/x08c-disks
+sudo visudo -cf /etc/sudoers       # 必须显示 parsed OK
+
+# 3) 验证（应输出 smartctl JSON）
+sudo -n /usr/local/bin/x08c-disk-health /dev/sda | head
+curl -s http://127.0.0.1:3014/api/disks | head -c 600
+```
+
+- 需要系统已安装 `smartmontools`（fnOS 通常自带 `/usr/sbin/smartctl`）；若没有：`sudo apt-get install -y smartmontools`。
+- 若硬盘处于待机，`-n standby` 会跳过唤醒并返回「待机 / 未知」，不会影响硬盘健康检查；桥接每 60 秒刷新一次缓存，避免频繁唤醒。
+- 返回的 `health`：`good`=良好，`warn`=良好但存在重映射/待映射/不可校正扇区等关注项（注意），`bad`=SMART 自检未通过（异常），`unknown`=待机或未获取到。
+

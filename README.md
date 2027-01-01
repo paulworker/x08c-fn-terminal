@@ -2,35 +2,40 @@
 
 > 把 8 英寸 X08C 智能屏，改造成飞牛 NAS 的家庭音乐、应用与监控终端。
 
-浅蓝 Liquid Glass 设计 · 原生 Canvas 播放器 · 飞牛音乐 × 网易云 · 飞牛官方应用中心 · 系统更新 · 原色 / 深色
+浅蓝 Liquid Glass 设计 · 原生 Canvas 播放器 · 飞牛音乐 × 网易云扫码登录 · 飞牛官方应用中心 · 系统更新 · 闹钟与节假日 · 硬盘健康 · GPU 监控 · 原色 / 深色
 
 ![首页 · 原色](docs/screenshots/home-light.png)
 
-![版本](https://img.shields.io/badge/version-v2.4.4-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
+![版本](https://img.shields.io/badge/version-v2.5.3-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
 
 ## 项目简介
 
 这是一个为 **X08C 智能屏（8 英寸 · 1280×800 · Android 9 官方系统）** 打造的全屏家庭终端应用，配合飞牛 NAS（fnOS）使用。界面完全由原生 Canvas 与 Android 原生控件绘制，不依赖 WebView，在 1GB 内存的设备上也能流畅运行。
 
-- 首页：时间、天气、正在播放、NAS 状态、飞牛系统更新，一屏总览
-- 音乐：内置原生播放器，同时接入飞牛音乐与网易云音乐
+- 首页：时钟（含秒）、节气/节假日、实时天气（简洁静态太阳图标）、闹钟、正在播放（更大的专辑封面）、NAS 状态（CPU 占用与 CPU 温度成组、内存占用，以及各硬盘温度与健康度）、飞牛系统更新，一屏总览
+- 音乐：内置原生播放器，同时接入飞牛音乐与网易云音乐（支持扫码登录）
 - 市场：按飞牛官方应用中心呈现分类、来源筛选、搜索与一键安装
-- 监控：直连 Glances 展示 CPU / 内存 / 负载 / 温度 / 存储 / 网络
+- 监控：直连 Glances 展示 CPU / 内存 / 负载 / 温度 / 存储 / 网络，以及 GPU 使用率曲线和 GPU 温度
 - 主题：首页一键切换「原色 / 深色」，整套界面同步换肤并记住选择
 
 ## 功能特性
 
 | 模块 | 能力 |
 |---|---|
-| 首页 | 四张玻璃卡片：时钟天气 / 正在播放 / NAS 状态 / 飞牛系统；正在播放卡支持上一首 / 暂停 / 下一首；「原色 / 深色」一键切换 |
-| 音乐播放 | 大封面、逐行同步歌词、`A- / A+` 歌词字号调节（0.7–1.4×）、进度拖动、随机 / 循环 / 单曲循环 |
+| 首页 | 四张玻璃卡片：时钟天气 / 正在播放 / NAS 状态 / 飞牛系统；时钟带秒、日期行显示节气与国内节假日；天气区保留简洁的静态太阳图标与官方天气类型 / 温度 / 最高最低；「闹钟」胶囊打开闹钟管理；正在播放卡使用更大的专辑封面（最大 300px），支持上一首 / 暂停 / 下一首；「原色 / 深色」一键切换 |
+| 天气 | 保留简洁的静态太阳图标样式（不使用动态特效）；显示官方天气类型（晴 / 晴间多云 / 多云 / 阴 / 小雨 / 中雨 / 大雨 / 暴雨 / 阵雨 / 雷阵雨 / 雷阵雨伴有冰雹 / 冻雨 / 小雪 / 中雪 / 大雪 / 阵雪 / 雾 / 轻雾 / 霾 / 雾凇，按中国气象局常用天气现象与能见度/相对湿度判据映射）及最高 / 最低温 |
+| 硬盘健康 | 首页「飞牛 NAS 状态」卡底部显示各硬盘名称、容量、温度与 SMART 健康状态（良好 / 注意 / 异常）；数据来自 NAS 桥接 `/api/disks`（`lsblk` + 只读 `smartctl`）；有硬盘异常时卡片状态优先提示 |
+| GPU 监控 | 监控页新增 GPU 卡片：实时 GPU 使用率（0–100%）、GPU 温度，以及最近约 3 分钟的 GPU 使用曲线（每 3 秒采样，60 点，带 0/50/100% 刻度与时间标注）；使用率由 i915 RC6 空闲驻留时间差估算，GPU 温度读取 SoC 封装传感器（Intel 核显与 CPU 共用封装温度）；数据来自 NAS 桥接 `/api/gpu`，不需要额外权限 |
+| 闹钟 | 支持新增/编辑/删除、时分选择、重复星期（周一～周日 / 每天 / 工作日 / 周末）、标签、开关；到点全屏响铃，可「稍后再响 5 分钟」或关闭；一次性闹钟响后自动关闭，重复闹钟自动排下一次；开机/改时间后自动重排 |
+| 日历 | 内置 2025–2027 国内法定节假日与调休安排，日期行显示「元旦假期」「春节假期」「调休上班」等；二十四节气按公式计算，无节假日时显示节气（如「冬至」） |
+| 音乐播放 | 更大的专辑封面（播放页约 448px，占屏幕约三分之一）、逐行同步歌词、`A- / A+` 歌词字号调节（0.7–1.4×）、进度拖动、随机 / 循环 / 单曲循环 |
 | 播放引擎 | 飞牛音乐走本机缓存代理边下边播 + 后台整首缓存 + 下一首预缓存；连接提前结束自动从断点续播；Hi-Res（>192kHz）自动由 NAS ffmpeg 转成 16bit/48kHz FLAC 后播放 |
 | 专辑信息 | 播放页显示专辑名称与发行时间（网易云读取专辑 `publishTime`，飞牛读取专辑 `releaseDate`） |
 | 播放列表 | 曲库右侧一键打开当前队列，当前播放项高亮，点选即播；播放控制按钮在循环模式与曲库按钮之间自动居中 |
-| 曲库 | 每日推荐 / 我创建的歌单 / 飞牛音乐 / 飞牛专辑 / 按歌手；专辑 6 列封面网格，年份正 / 反序 |
+| 曲库 | 每日推荐 / 我创建的歌单 / 飞牛音乐 / 飞牛专辑 / 按歌手；专辑 6 列封面网格，年份正 / 反序；右上角「扫码登录网易云」弹窗（二维码自动轮询、过期刷新、退出登录） |
 | 飞牛市场 | 左侧 10 个官方分类 + 已安装；来源筛选（全部 / 飞牛官方 / 社区 / 开源）；搜索、刷新、一键安装；顶部系统更新检查 |
-| 运行监控 | CPU / 内存 / 负载 / 温度 / 存储 / 网络 / 主机信息，5 秒刷新；底部「飞牛系统更新」卡 |
-| 系统体验 | 横屏全屏 Kiosk、设为桌面、开机自启、屏幕常亮、离开终端时显示「返回终端」悬浮按钮 |
+| 运行监控 | CPU / 内存 / 负载 / 温度 / 存储 / 网络 / 主机信息，3 秒刷新；新增 GPU 使用曲线与 GPU 温度；底部「飞牛系统更新」卡；首页温度取 CPU 传感器，不再混入硬盘温度 |
+| 系统体验 | 横屏全屏 Kiosk、设为桌面、开机自启、屏幕常亮、离开终端时显示「返回终端」悬浮按钮；闹钟响铃全屏亮屏 |
 | 双主题 | 原色：浅蓝渐变 + 白玻璃 + 墨蓝文字；深色：午夜蓝渐变 + 暗玻璃 + 柔光文字；持久化保存 |
 
 ## 界面截图
@@ -47,16 +52,18 @@
 |---|---|
 | ![市场](docs/screenshots/market-light.png) | ![监控](docs/screenshots/monitor-light.png) |
 
-| 深色 · 首页 | 深色 · 播放页 |
-|---|---|
-| ![深色首页](docs/screenshots/home-dark.png) | ![深色播放页](docs/screenshots/player-dark.png) |
+| 深色 · 首页 | 深色 · 播放页 | 深色 · 监控 |
+|---|---|---|
+| ![深色首页](docs/screenshots/home-dark.png) | ![深色播放页](docs/screenshots/player-dark.png) | ![深色监控](docs/screenshots/monitor-dark.png) |
+
+> 以上界面截图均为 v2.5.3 实机最新画面；公开仓库中的天气城市与 NAS 主机名已做匿名化示例处理。
 
 ## 宣传海报
 
-仓库自带整套宣传物料（1600px 宽 PNG，位于 [`docs/posters/`](docs/posters/)）：
+仓库自带整套宣传物料（1600px 宽 PNG，v2.5.3 最新界面，位于 [`docs/posters/`](docs/posters/)）：
 
 - 全场景长海报：[`docs/posters/long-poster.png`](docs/posters/long-poster.png)（1600×4400）
-- 8 张紧凑版分图：`00-overview.png` ～ `07-themes.png`
+- 8 张分图：`00-overview.png` ～ `07-themes.png`（封面总览、首页、播放、播放列表、曲库、市场、监控、主题）
 
 ![全场景长海报](docs/posters/long-poster.png)
 
@@ -64,7 +71,7 @@
 
 ```mermaid
 flowchart LR
-    X08C["X08C 智能屏<br/>Android 9 · 飞牛终端 App v2.4.4"]
+    X08C["X08C 智能屏<br/>Android 9 · 飞牛终端 App v2.5.3"]
     MARKET["market_bridge.py<br/>:3014（NAS 上）"]
     TRIM["trim-cli / appcenter-cli<br/>（fnOS 登录会话 + sudo）"]
     FN["飞牛 NAS · fnOS<br/>:5666 Web / 飞牛音乐 API"]
@@ -84,7 +91,7 @@ flowchart LR
 
 - **App 完全原生**：`HomeView` / `MusicView` 使用 Canvas 绘制；`MarketView` / `MonitorView` / `MusicLibraryView` 使用原生 Android 控件。
 - **不依赖 WebView**：适合系统 WebView 版本较旧的 Android 9 设备。
-- **NAS 侧只需要两个轻量服务**：飞牛市场桥接（单文件 Python 标准库，无第三方依赖）与网易云 API 桥接（Docker）。
+- **NAS 侧只需要两个轻量服务**：飞牛市场桥接（单文件 Python 标准库，无第三方依赖；硬盘健康查询额外依赖系统自带的 `smartctl` 与一个只读包装脚本）与网易云 API 桥接（Docker）。
 
 ## 目录结构
 
@@ -93,9 +100,9 @@ x08c-fn-terminal/
 ├─ app/
 │  ├─ AndroidManifest.xml
 │  ├─ res/                                 # 图标与主题
-│  ├─ src/com/x08c/fnterminal/             # 11 个 Java 源文件（含本地缓存代理 AudioCacheServer）
+│  ├─ src/com/x08c/fnterminal/             # 20 个 Java 源文件（含缓存代理、闹钟、节假日/节气、天气类型、GPU 曲线；WeatherAnim 为保留但未启用的旧动画实现）
 │  ├─ config/fnterm_prefs.example.xml      # 配置示例（不含任何 Cookie）
-│  └─ dist/x08c-fn-terminal-v2.4.4.apk    # 预编译 APK
+│  └─ dist/x08c-fn-terminal-v2.5.3.apk    # 预编译 APK
 ├─ server/
 │  ├─ market_bridge.py                     # 飞牛市场 / 系统更新 / Hi-Res 转码桥接（:3014）
 │  └─ netease/docker-compose.yml           # 网易云 API 桥接（:3010）
@@ -115,10 +122,10 @@ x08c-fn-terminal/
 
 ### 1. 安装 Android 终端
 
-预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.4.4.apk`](app/dist/x08c-fn-terminal-v2.4.4.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
+预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.5.3.apk`](app/dist/x08c-fn-terminal-v2.5.3.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.4.4.apk
+adb install -r app/dist/x08c-fn-terminal-v2.5.3.apk
 
 # 悬浮「返回终端」按钮权限
 adb shell appops set com.x08c.fnterminal SYSTEM_ALERT_WINDOW allow
@@ -137,13 +144,13 @@ adb shell settings put global stay_on_while_plugged_in 7
 | 飞牛音乐服务器地址 | 飞牛音乐同 fnOS 地址 | `http://192.168.1.10:5666` |
 | 网易云桥接地址 | 网易云 API 桥接 | `http://192.168.1.10:3010` |
 | 市场桥接地址 | `market_bridge.py` 地址（预置 `market_url`） | `http://192.168.1.10:3014` |
-| 天气城市 / 经纬度 | Open-Meteo 天气查询 | 重庆 / `29.563` / `106.551` |
+| 天气城市 / 经纬度 | Open-Meteo 天气查询 | 上海 / `31.230` / `121.474` |
 
-> 网易云 VIP Cookie 目前通过本地 `SharedPreferences` 的 `ncm_cookie` 提供（见 [`app/config/fnterm_prefs.example.xml`](app/config/fnterm_prefs.example.xml)），**请勿提交真实 Cookie**；App 暂未内置扫码登录界面。飞牛音乐可在「曲库」右上角「登录飞牛音乐」直接登录。
+> 网易云音乐：在「曲库」右上角点「扫码登录网易云」，用手机网易云音乐 App 扫码并确认授权即可自动保存 Cookie（仅保存在本机 `ncm_cookie`，**请勿提交真实 Cookie 到仓库**）。也可以在 [`app/config/fnterm_prefs.example.xml`](app/config/fnterm_prefs.example.xml) 中参考配置项。飞牛音乐可在「曲库」右上角「登录飞牛音乐」直接登录。
 
 ### 2. 部署 NAS 侧服务
 
-- **飞牛市场桥接**：见 [`docs/DEPLOY.md`](docs/DEPLOY.md)。需要 fnOS 上的 `trim-cli` 登录会话与 `appcenter-cli` 的免密 sudo。
+- **飞牛市场桥接**：见 [`docs/DEPLOY.md`](docs/DEPLOY.md)。需要 fnOS 上的 `trim-cli` 登录会话与 `appcenter-cli` 的免密 sudo；如需首页硬盘温度与健康度，还需安装只读 `x08c-disk-health` 包装脚本并配置对应 sudoers 免密（见 DEPLOY）。
 - **网易云桥接**：`cd server/netease && docker compose up -d`（默认映射 `3010:3000`，请确认你使用的镜像端口一致）。
 
 ### 3. 从源码构建 APK
@@ -171,7 +178,8 @@ App 的持久化配置保存在 `SharedPreferences("fnterm")` 中（键名见 [`
 | `ncm_cookie` | 空 | 网易云 VIP Cookie（仅本地保存） |
 | `market_url` | `http://192.168.1.10:3014` | 市场桥接 |
 | `glances_url` | `http://192.168.1.10:61208` | Glances |
-| `weather_city` / `weather_lat` / `weather_lon` | 重庆 / 29.563 / 106.551 | 天气位置 |
+| `weather_city` / `weather_lat` / `weather_lon` | 上海 / 31.230 / 121.474 | 天气位置 |
+| `alarms` | `[]` | 闹钟列表 JSON（id/hour/minute/repeatMask/enabled/label） |
 | `theme_dark` | `false` | 是否深色模式 |
 | `lyric_scale` | `1.0` | 歌词字号倍率 0.7–1.4 |
 | `default_tab` | `home` | 启动默认页 home / music / monitor |

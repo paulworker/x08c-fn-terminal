@@ -1,15 +1,20 @@
 package com.x08c.fnterminal;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.text.InputType;
+import android.util.Base64;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -48,6 +53,10 @@ public class MusicLibraryView extends LinearLayout {
     private final TextView status;
     private final ScrollView scroll;
     private final TextView loginBtn;
+    private final TextView ncmLoginBtn;
+    private Dialog qrDialog;
+    private ImageView qrImageView;
+    private TextView qrStatusView;
     private EditText searchBox;
     private List<MusicPlayerManager.Track> shownTracks = new ArrayList<MusicPlayerManager.Track>();
     private String selectedKey = "";
@@ -95,6 +104,16 @@ public class MusicLibraryView extends LinearLayout {
         status.setSingleLine(true);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         head.addView(status, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // 网易云扫码登录入口（未登录/已登录都显示）
+        ncmLoginBtn = pill("扫码登录网易云", Theme.ACCENT, Color.WHITE, 13);
+        ncmLoginBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { showNeteaseQrLogin(); }
+        });
+        LinearLayout.LayoutParams ncmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ncmLp.rightMargin = dp(10);
+        head.addView(ncmLoginBtn, ncmLp);
+        refreshNcmButton();
 
         // 飞牛音乐登录入口（未登录时一直显示，避免找不到登录项）
         loginBtn = pill("登录飞牛音乐", Theme.ACCENT, Color.WHITE, 13);
@@ -167,9 +186,171 @@ public class MusicLibraryView extends LinearLayout {
 
     public void setListener(Listener l) { listener = l; }
 
+    private void refreshNcmButton() {
+        if (ncmLoginBtn == null) return;
+        boolean logged = pm.neteaseLoggedIn();
+        ncmLoginBtn.setText(logged ? "网易云已登录" : "扫码登录网易云");
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(logged ? Theme.SOFT_FILL : Theme.ACCENT);
+        bg.setCornerRadius(dp(18));
+        ncmLoginBtn.setBackground(bg);
+        ncmLoginBtn.setTextColor(logged ? Theme.ACCENT : Color.WHITE);
+    }
+
+    /** 网易云扫码登录弹窗：二维码 + 状态 + 刷新/退出登录。 */
+    private void showNeteaseQrLogin() {
+        if (qrDialog != null && qrDialog.isShowing()) return;
+        final Context ctx = getContext();
+        final Dialog d = new Dialog(ctx);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(VERTICAL);
+        box.setPadding(dp(22), dp(18), dp(22), dp(18));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(Theme.BG_SOLID);
+        bg.setCornerRadius(dp(24));
+        bg.setStroke(dp(1), Theme.CARD_STROKE);
+        box.setBackground(bg);
+
+        TextView title = new TextView(ctx);
+        title.setText("网易云音乐 · 扫码登录");
+        title.setTextColor(Theme.TEXT_PRIMARY);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setGravity(Gravity.CENTER);
+        box.addView(title);
+
+        TextView tip = new TextView(ctx);
+        tip.setText("打开手机网易云音乐 App → 右上角扫一扫 → 扫码并确认授权\n登录成功后会自动保存 Cookie，VIP 歌曲可完整播放");
+        tip.setTextColor(Theme.TEXT_TERTIARY);
+        tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tip.setGravity(Gravity.CENTER);
+        tip.setLineSpacing(dp(4), 1f);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = dp(8);
+        box.addView(tip, tlp);
+
+        FrameLayout qrBox = new FrameLayout(ctx);
+        GradientDrawable qbg = new GradientDrawable();
+        qbg.setColor(Color.WHITE);
+        qbg.setCornerRadius(dp(16));
+        qrBox.setBackground(qbg);
+        qrImageView = new ImageView(ctx);
+        qrImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        qrBox.addView(qrImageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(dp(270), dp(270));
+        qlp.gravity = Gravity.CENTER_HORIZONTAL;
+        qlp.topMargin = dp(14);
+        box.addView(qrBox, qlp);
+
+        qrStatusView = new TextView(ctx);
+        qrStatusView.setText("正在获取二维码…");
+        qrStatusView.setTextColor(Theme.TEXT_TERTIARY);
+        qrStatusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        qrStatusView.setTypeface(Typeface.DEFAULT_BOLD);
+        qrStatusView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = dp(10);
+        box.addView(qrStatusView, slp);
+
+        LinearLayout btns = new LinearLayout(ctx);
+        btns.setOrientation(HORIZONTAL);
+        btns.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        blp.topMargin = dp(12);
+        TextView refresh = pill("刷新二维码", Theme.ACCENT, Color.WHITE, 13.5f);
+        refresh.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { startQrFetch(); } });
+        btns.addView(refresh);
+        if (pm.neteaseLoggedIn()) {
+            TextView logout = pill("退出登录", Theme.SOFT_FILL, Theme.TEXT_PRIMARY, 13.5f);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.leftMargin = dp(10);
+            logout.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) {
+                pm.clearNeteaseCookie();
+                refreshNcmButton();
+                rebuildChips();
+                Toast.makeText(ctx, "已退出网易云登录", Toast.LENGTH_SHORT).show();
+                if (qrDialog != null) qrDialog.dismiss();
+                if (visible) {
+                    if (pm.loggedIn) { selectedKey = "__fn__"; highlightChips(); loadFnLibrary(); }
+                    else { selectedKey = ""; highlightChips(); titleCount.setText(""); showTracks(new ArrayList<MusicPlayerManager.Track>(), "未登录"); }
+                }
+            }});
+            btns.addView(logout, llp);
+        }
+        box.addView(btns, blp);
+
+        TextView close = pill("关闭", Theme.SOFT_FILL, Theme.TEXT_PRIMARY, 13.5f);
+        close.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = dp(8);
+        box.addView(close, clp);
+
+        d.setContentView(box);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.setLayout(dp(430), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface dialog) {
+                pm.cancelNcmQrLogin();
+                qrDialog = null;
+            }
+        });
+        qrDialog = d;
+        d.show();
+        startQrFetch();
+    }
+
+    private void startQrFetch() {
+        if (qrStatusView == null) return;
+        final Dialog dialogAtStart = qrDialog;
+        qrStatusView.setTextColor(Theme.TEXT_TERTIARY);
+        qrStatusView.setText("正在获取二维码…");
+        if (qrImageView != null) qrImageView.setImageDrawable(null);
+        pm.startNcmQrLogin(new MusicPlayerManager.NcmQrCallback() {
+            @Override public void onQr(final String qrDataUrl) {
+                if (qrDialog != dialogAtStart || qrStatusView == null) return;
+                try {
+                    int comma = qrDataUrl.indexOf(',');
+                    String b64 = comma >= 0 ? qrDataUrl.substring(comma + 1) : qrDataUrl;
+                    byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                    Bitmap bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    if (bmp != null && qrImageView != null) qrImageView.setImageBitmap(bmp);
+                    qrStatusView.setTextColor(Theme.ACCENT);
+                    qrStatusView.setText("请使用网易云音乐 App 扫码");
+                } catch (Exception e) {
+                    if (qrStatusView != null) qrStatusView.setText("二维码图片解析失败，请点刷新");
+                }
+            }
+            @Override public void onStatus(final String message, final int code) {
+                if (qrDialog != dialogAtStart || qrStatusView == null) return;
+                qrStatusView.setText(message);
+                if (code == 803) {
+                    qrStatusView.setTextColor(0xFF10B981);
+                    refreshNcmButton();
+                    rebuildChips();
+                    dialogAtStart.dismiss();
+                    if (visible) {
+                        selectedKey = "__ne_daily__";
+                        highlightChips();
+                        loadDaily();
+                    }
+                    Toast.makeText(getContext(), "网易云登录成功", Toast.LENGTH_SHORT).show();
+                } else if (code == 800 || code == -1) {
+                    qrStatusView.setTextColor(0xFFB91C1C);
+                } else {
+                    qrStatusView.setTextColor(Theme.ACCENT);
+                }
+            }
+        });
+    }
+
     public void setVisible(boolean v) {
         visible = v;
         if (!v) return;
+        refreshNcmButton();
         loginBtn.setVisibility(pm.loggedIn ? GONE : VISIBLE);
         rebuildChips();
         if (preferFn && pm.loggedIn) {
@@ -230,7 +411,7 @@ public class MusicLibraryView extends LinearLayout {
         }
         if (pm.neteaseLoggedIn() || pm.loggedIn) {
             TextView tip = new TextView(getContext());
-            tip.setText(pm.neteaseLoggedIn() ? "网易云 VIP 已登录" : "");
+            tip.setText(pm.neteaseLoggedIn() ? "网易云已登录" : "");
             tip.setTextColor(Theme.TEXT_MUTED);
             tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             tip.setPadding(dp(6), dp(8), 0, 0);
@@ -843,7 +1024,7 @@ public class MusicLibraryView extends LinearLayout {
         if (shownTracks.isEmpty()) {
             TextView empty = new TextView(getContext());
             if (!pm.neteaseLoggedIn() && !pm.loggedIn) {
-                empty.setText("还没有登录任何音乐账号\n点右上角「登录飞牛音乐」，或登录网易云 VIP 后查看每日推荐和我的歌单");
+                empty.setText("还没有登录任何音乐账号\n点右上角「扫码登录网易云」或「登录飞牛音乐」后开始使用");
             } else if ("加载失败".equals(label) || "加载中…".equals(label) || "搜索中…".equals(label)) {
                 empty.setText(" ");
             } else {

@@ -12,6 +12,7 @@
   FNOS_PORT        飞牛 Web 端口，默认 5666
   BRIDGE_PORT      本服务监听端口，默认 3014
   BIND_ADDR        本服务绑定地址，默认 0.0.0.0
+  X08C_DISK_HELPER 只读 SMART 查询脚本，默认 /usr/local/bin/x08c-disk-health
 """
 import json
 import os
@@ -40,6 +41,10 @@ _lock = threading.Lock()
 _store_cache = {"ts": 0, "items": []}
 _base_cache = {"ts": 0, "data": None}
 _install_tasks = {}  # app -> {"status": "running|done|failed", "output": "..."}
+_disk_cache = {"ts": 0, "data": None}
+DISK_HELPER = os.environ.get("X08C_DISK_HELPER", "/usr/local/bin/x08c-disk-health")
+_gpu_lock = threading.Lock()
+_gpu_prev = {"t": None, "rc6": None}
 
 
 def trim_call(args, timeout=90):
@@ -260,6 +265,191 @@ def proxy_transcode_flac(handler, guid, auth):
             pass
 
 
+def _read_int_file(path):
+    with open(path, "r") as f:
+        return int(f.read().strip())
+
+
+def _gpu_package_temp():
+    """Intel iGPU 与 CPU 同封装，无独立 hwmon；优先读取 x86_pkg_temp / coretemp 封装传感器。"""
+    import glob
+    for z in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+        try:
+            t = open(os.path.join(z, "type")).read().strip().lower()
+            if "x86_pkg_temp" in t or t == "pkg_temp":
+                v = _read_int_file(os.path.join(z, "temp")) / 1000.0
+                return round(v, 1), "x86_pkg_temp"
+        except Exception:
+            pass
+    for h in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        try:
+            if open(os.path.join(h, "name")).read().strip() == "coretemp":
+                v = _read_int_file(os.path.join(h, "temp1_input")) / 1000.0
+                return round(v, 1), "coretemp"
+        except Exception:
+            pass
+    return None, None
+
+
+def gpu_status():
+    """i915 集成显卡使用率（RC6 空闲驻留时间差估算）+ GPU 温度（SoC 封装传感器）。"""
+    rc6_path = "/sys/class/drm/card0/power/rc6_residency_ms"
+    try:
+        t0 = time.monotonic() * 1000.0
+        rc6 = _read_int_file(rc6_path)
+    except Exception as e:
+        return {"ok": False, "error": "rc6: %s" % str(e)[:100], "usage": None, "temp": None}
+    busy = None
+    with _gpu_lock:
+        pt, pr = _gpu_prev["t"], _gpu_prev["rc6"]
+        need_sample = (pt is None or pr is None or (t0 - pt) < 250)
+    if need_sample:
+        time.sleep(0.35)
+        t1 = time.monotonic() * 1000.0
+        try:
+            rc1 = _read_int_file(rc6_path)
+            dt, drc = t1 - t0, rc1 - rc6
+            if dt > 50 and drc >= 0:
+                busy = 100.0 * (1.0 - float(drc) / dt)
+            with _gpu_lock:
+                _gpu_prev["t"], _gpu_prev["rc6"] = t1, rc1
+        except Exception:
+            pass
+    else:
+        dt, drc = t0 - pt, rc6 - pr
+        if dt > 50 and drc >= 0:
+            busy = 100.0 * (1.0 - float(drc) / dt)
+        with _gpu_lock:
+            _gpu_prev["t"], _gpu_prev["rc6"] = t0, rc6
+    if busy is not None:
+        busy = round(max(0.0, min(100.0, busy)), 1)
+    temp, tsrc = _gpu_package_temp()
+    return {"ok": True, "usage": busy, "temp": temp, "tempSource": tsrc, "tempShared": True,
+            "usageSource": "i915-rc6"}
+
+
+def _fmt_disk_size(n):
+    if isinstance(n, str):
+        m = re.match(r"^([0-9.]+)\s*([TGMK]?)i?B?$", n.strip())
+        if m:
+            try: n = float(m.group(1)) * {"T": 1e12, "G": 1e9, "M": 1e6, "K": 1e3, "": 1}.get(m.group(2), 1)
+            except Exception: return "--"
+        else:
+            return n.strip() or "--"
+    try:
+        n = float(n)
+    except Exception:
+        return "--"
+    tb = n / 1e12
+    if tb >= 1:
+        return ("%.0f TB" % tb) if abs(tb - round(tb)) < 0.08 else ("%.1f TB" % tb)
+    gb = n / 1e9
+    if gb >= 10:
+        return ("%.0f GB" % gb) if abs(gb - round(gb)) < 0.05 else ("%.1f GB" % gb)
+    return "%.1f GB" % gb
+
+
+def _smart_health(d):
+    """Return (health, text, issues) from smartctl JSON."""
+    msgs = " ".join(str(m.get("string", "")) for m in (d.get("smartctl", {}).get("messages") or []))
+    if "STANDBY" in msgs.upper() or d.get("power_mode") == "STANDBY":
+        return "unknown", "待机", []
+    ss = d.get("smart_status") or {}
+    passed = ss.get("passed")
+    attrs = {}
+    for a in ((d.get("ata_smart_attributes") or {}).get("table") or []):
+        try:
+            attrs[int(a.get("id"))] = a
+        except Exception:
+            pass
+    def raw(aid):
+        try:
+            return int((attrs[aid].get("raw") or {}).get("value") or 0)
+        except Exception:
+            return 0
+    issues = []
+    if raw(5) > 0: issues.append("重映射扇区 %d" % raw(5))
+    if raw(187) > 0: issues.append("不可校正错误 %d" % raw(187))
+    if raw(197) > 0: issues.append("待映射扇区 %d" % raw(197))
+    if raw(198) > 0: issues.append("离线不可校正 %d" % raw(198))
+    wear = None
+    for wid in (177, 231, 233):
+        if wid in attrs:
+            try:
+                wear = int(attrs[wid].get("value"))
+                break
+            except Exception:
+                pass
+    if passed is True:
+        if issues:
+            return "warn", "注意", issues
+        return "good", "良好", issues
+    if passed is False:
+        return "bad", "异常", issues
+    return "unknown", "未知", issues
+
+
+def disk_health(force=False):
+    now = time.time()
+    if not force and _disk_cache["data"] is not None and now - _disk_cache["ts"] < 60:
+        return _disk_cache["data"]
+    with _lock:
+        if not force and _disk_cache["data"] is not None and now - _disk_cache["ts"] < 60:
+            return _disk_cache["data"]
+        try:
+            out = subprocess.check_output(
+                ["lsblk", "-J", "-d", "-o", "NAME,MODEL,SERIAL,SIZE,ROTA,TRAN"],
+                timeout=8).decode("utf-8", "replace")
+            devices = json.loads(out).get("blockdevices") or []
+        except Exception as e:
+            return {"ok": False, "error": "lsblk: %s" % str(e)[:120], "disks": []}
+        disks = []
+        for dev in devices:
+            name = str(dev.get("name") or "")
+            if not re.match(r"^sd[a-z]$", name):
+                continue
+            full = "/dev/" + name
+            item = {
+                "name": name,
+                "model": (str(dev.get("model") or "").strip()),
+                "size": dev.get("size") or 0,
+                "sizeText": _fmt_disk_size(dev.get("size") or 0),
+                "type": "HDD" if str(dev.get("rota")) in ("1", "true", "True") else "SSD",
+                "temp": None,
+                "health": "unknown",
+                "healthText": "未知",
+                "issues": [],
+            }
+            try:
+                p = subprocess.run(["sudo", "-n", DISK_HELPER, full], stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, timeout=12)
+                rawtxt = p.stdout.decode("utf-8", "replace").strip()
+                d = json.loads(rawtxt) if rawtxt.startswith("{") else {}
+                t = (d.get("temperature") or {}).get("current")
+                if t is None:
+                    attrs = ((d.get("ata_smart_attributes") or {}).get("table") or [])
+                    for a in attrs:
+                        if a.get("id") == 194:
+                            try: t = int((a.get("raw") or {}).get("value") or 0) & 0xFF
+                            except Exception: t = None
+                            break
+                if t is not None:
+                    item["temp"] = int(t)
+                h, ht, issues = _smart_health(d)
+                item["health"], item["healthText"], item["issues"] = h, ht, issues
+                if d.get("model_name"):
+                    item["model"] = str(d.get("model_name"))
+                if d.get("smartctl", {}).get("messages") and h == "unknown":
+                    item["note"] = str(d["smartctl"]["messages"][0].get("string", ""))[:100]
+            except Exception as e:
+                item["note"] = str(e)[:100]
+            disks.append(item)
+        data = {"ok": True, "ts": int(now * 1000), "disks": disks}
+        _disk_cache["ts"] = now
+        _disk_cache["data"] = data
+        return data
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "X08CMarketBridge/1.0"
 
@@ -295,6 +485,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(overview())
             elif u.path == "/api/system":
                 self._send(system_status(False))
+            elif u.path == "/api/disks":
+                self._send(disk_health(q.get("refresh", ["0"])[0] == "1"))
+            elif u.path == "/api/gpu":
+                self._send(gpu_status())
             elif u.path == "/api/installed":
                 self._send({"ok": True, "apps": installed_apps()})
             elif u.path == "/api/market/meta":

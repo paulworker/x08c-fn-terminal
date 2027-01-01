@@ -303,7 +303,7 @@ public class MusicView extends View {
         }
 
         // 左侧大封面
-        float coverSize = Math.min(H * 0.62f, W * 0.30f);
+        float coverSize = Math.min(H * 0.72f, W * 0.35f);
         RectF coverRect = new RectF(x0, (H - coverSize) / 2f - H * 0.01f, x0 + coverSize, (H - coverSize) / 2f + coverSize - H * 0.01f);
         // 专辑封面：干净的原图，不加阴影、不加边框、不加任何叠加效果
         float coverRad = H * 0.032f;

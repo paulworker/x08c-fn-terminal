@@ -218,6 +218,117 @@ public class MusicPlayerManager {
         prefs.edit().putString("ncm_cookie", cookie == null ? "" : cookie).apply();
     }
 
+    public void clearNeteaseCookie() {
+        prefs.edit().remove("ncm_cookie").apply();
+    }
+
+    // ------------------------- 网易云扫码登录 -------------------------
+    public interface NcmQrCallback {
+        void onQr(String qrDataUrl);
+        void onStatus(String message, int code);
+    }
+
+    private int ncmQrSeq = 0;
+
+    public void cancelNcmQrLogin() { ncmQrSeq++; }
+
+    /** 向桥接请求二维码 key 与 base64 PNG，并轮询扫码状态，成功后自动保存 Cookie。 */
+    public void startNcmQrLogin(final NcmQrCallback cb) {
+        final int seq = ++ncmQrSeq;
+        io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    String ts = String.valueOf(System.currentTimeMillis());
+                    JSONObject kr = new JSONObject(ncmGet("/login/qr/key?timestamp=" + ts));
+                    String key = kr.optJSONObject("data") == null ? "" : kr.getJSONObject("data").optString("unikey", "");
+                    if (key.isEmpty()) throw new Exception("未获取到二维码 key");
+                    JSONObject qr = new JSONObject(ncmGet("/login/qr/create?key=" + enc(key) + "&qrimg=true&timestamp=" + ts));
+                    final String img = qr.optJSONObject("data") == null ? "" : qr.getJSONObject("data").optString("qrimg", "");
+                    if (img.isEmpty()) throw new Exception("二维码图片为空");
+                    main.post(new Runnable() { @Override public void run() { if (seq == ncmQrSeq) cb.onQr(img); } });
+                    long deadline = System.currentTimeMillis() + 180000L;
+                    int lastCode = -1;
+                    while (seq == ncmQrSeq && System.currentTimeMillis() < deadline) {
+                        try { Thread.sleep(1800); } catch (InterruptedException ie) { break; }
+                        if (seq != ncmQrSeq) break;
+                        String[] res = ncmQrCheck(key, ts);
+                        final int code = Integer.parseInt(res[0]);
+                        final String msg = res[1];
+                        final String cookie = res[2];
+                        if (code == 803) {
+                            if (!cookie.isEmpty()) {
+                                setNeteaseCookie(cookie);
+                                main.post(new Runnable() { @Override public void run() {
+                                    if (seq == ncmQrSeq) cb.onStatus("登录成功", 803);
+                                }});
+                            } else {
+                                main.post(new Runnable() { @Override public void run() {
+                                    if (seq == ncmQrSeq) cb.onStatus("登录成功但未拿到 Cookie，请重试", 803);
+                                }});
+                            }
+                            break;
+                        } else if (code == 800) {
+                            main.post(new Runnable() { @Override public void run() {
+                                if (seq == ncmQrSeq) cb.onStatus("二维码已过期，请点刷新", 800);
+                            }});
+                            break;
+                        } else if (code != lastCode) {
+                            lastCode = code;
+                            final String text = code == 802 ? "已扫码，请在手机上确认登录" : (msg.isEmpty() ? "请使用网易云音乐 App 扫码" : msg);
+                            main.post(new Runnable() { @Override public void run() {
+                                if (seq == ncmQrSeq) cb.onStatus(text, code);
+                            }});
+                        }
+                    }
+                } catch (final Exception e) {
+                    main.post(new Runnable() { @Override public void run() {
+                        if (seq == ncmQrSeq) cb.onStatus("获取二维码失败：" + friendly(e), -1);
+                    }});
+                }
+            }
+        });
+    }
+
+    /** 返回 {code, message, cookie}；cookie 同时尝试从响应体 cookie 字段与 Set-Cookie 头中合并。 */
+    private String[] ncmQrCheck(String key, String ts) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(ncmBase() + "/login/qr/check?key=" + enc(key) + "&timestamp=" + ts).openConnection();
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(12000);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0");
+        int code = c.getResponseCode();
+        InputStream is = (code >= 200 && code < 400) ? c.getInputStream() : c.getErrorStream();
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        if (is != null) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = is.read(buf)) > 0) bo.write(buf, 0, n);
+            is.close();
+        }
+        StringBuilder headerCookie = new StringBuilder();
+        Map<String, List<String>> hf = c.getHeaderFields();
+        if (hf != null) {
+            for (Map.Entry<String, List<String>> e : hf.entrySet()) {
+                if (e.getKey() == null || !e.getKey().equalsIgnoreCase("Set-Cookie") || e.getValue() == null) continue;
+                for (String v : e.getValue()) {
+                    int semi = v.indexOf(';');
+                    String kv = (semi >= 0 ? v.substring(0, semi) : v).trim();
+                    if (kv.contains("=")) {
+                        if (headerCookie.length() > 0) headerCookie.append("; ");
+                        headerCookie.append(kv);
+                    }
+                }
+            }
+        }
+        c.disconnect();
+        if (code < 200 || code >= 300) throw new Exception("网易云桥接 HTTP " + code);
+        JSONObject j = new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+        int cc = j.optInt("code", 0);
+        String msg = j.optString("message", "");
+        String cookie = j.optString("cookie", "");
+        if (cookie.isEmpty() && cc == 803) cookie = headerCookie.toString();
+        return new String[]{String.valueOf(cc), msg, cookie};
+    }
+
     private String ncmGet(String path) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(ncmBase() + path).openConnection();
         c.setConnectTimeout(5000);
@@ -336,7 +447,7 @@ public class MusicPlayerManager {
             public void run() {
                 try {
                     String cookie = ncmCookie();
-                    if (cookie.isEmpty()) throw new Exception("请先登录网易云账号");
+                    if (cookie.isEmpty()) throw new Exception("请先在曲库右上角扫码登录网易云账号");
                     JSONObject root = new JSONObject(ncmGet("/recommend/songs?cookie=" + enc(cookie) + "&timestamp=" + System.currentTimeMillis()));
                     JSONObject data = root.optJSONObject("data");
                     JSONArray songs = data == null ? null : data.optJSONArray("dailySongs");
@@ -363,7 +474,7 @@ public class MusicPlayerManager {
             public void run() {
                 try {
                     String cookie = ncmCookie();
-                    if (cookie.isEmpty()) throw new Exception("请先登录网易云账号");
+                    if (cookie.isEmpty()) throw new Exception("请先在曲库右上角扫码登录网易云账号");
                     long uid = prefs.getLong("ncm_uid", 0);
                     if (uid <= 0) {
                         JSONObject acc = new JSONObject(ncmGet("/user/account?cookie=" + enc(cookie) + "&timestamp=" + System.currentTimeMillis()));

@@ -24,6 +24,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -39,6 +40,9 @@ public class MonitorView extends LinearLayout {
     private Thread worker;
 
     private TextView status, cpu, cpuSub, mem, memSub, load, loadSub, temp, tempSub;
+    private TextView gpuUsage, gpuTemp, gpuSub;
+    private GpuChartView gpuChart;
+    private final ArrayList<Float> gpuHistory = new ArrayList<Float>();
     private TextView storage, net, host;
     private TextView sysVersion, sysBadge;
     private TextView sysBtn;
@@ -49,7 +53,7 @@ public class MonitorView extends LinearLayout {
         prefs = context.getSharedPreferences("fnterm", Context.MODE_PRIVATE);
         setOrientation(VERTICAL);
         setBackgroundColor(0x00000000);
-        setPadding(dp(18), dp(14), dp(18), dp(12));
+        setPadding(dp(18), dp(10), dp(18), dp(8));
         build();
     }
 
@@ -128,9 +132,49 @@ public class MonitorView extends LinearLayout {
         addWeight(row1, metricCard("最高温度", va = new TextView[1], sa = new TextView[1]), 1f, dp(6));
         temp = va[0]; tempSub = sa[0];
 
-        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(152));
-        p1.topMargin = dp(12);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(128));
+        p1.topMargin = dp(8);
         addView(row1, p1);
+
+        // GPU 使用曲线 + GPU 温度（硬件 iGPU，数据来自 NAS 桥接 /api/gpu）
+        LinearLayout gpuCard = cardBg();
+        gpuCard.setOrientation(HORIZONTAL);
+        gpuCard.setGravity(Gravity.CENTER_VERTICAL);
+        gpuCard.setPadding(dp(14), dp(10), dp(14), dp(8));
+        LinearLayout gpuLeft = new LinearLayout(getContext());
+        gpuLeft.setOrientation(VERTICAL);
+        gpuLeft.addView(txt("GPU 使用曲线", Theme.TEXT_TERTIARY, 14, false));
+        LinearLayout gpuVals = new LinearLayout(getContext());
+        gpuVals.setOrientation(HORIZONTAL);
+        LinearLayout gUsageCol = new LinearLayout(getContext());
+        gUsageCol.setOrientation(VERTICAL);
+        gUsageCol.addView(txt("使用率", Theme.TEXT_TERTIARY, 11.5f, false));
+        gpuUsage = txt("--", Theme.TEXT_PRIMARY, 26, true);
+        gpuUsage.setPadding(0, dp(1), 0, 0);
+        gUsageCol.addView(gpuUsage);
+        gpuVals.addView(gUsageCol);
+        LinearLayout gTempCol = new LinearLayout(getContext());
+        gTempCol.setOrientation(VERTICAL);
+        gTempCol.setPadding(dp(22), 0, 0, 0);
+        gTempCol.addView(txt("GPU 温度", Theme.TEXT_TERTIARY, 11.5f, false));
+        gpuTemp = txt("--", Theme.TEXT_PRIMARY, 26, true);
+        gpuTemp.setPadding(0, dp(1), 0, 0);
+        gTempCol.addView(gpuTemp);
+        gpuVals.addView(gTempCol);
+        gpuLeft.addView(gpuVals, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        gpuSub = txt("", Theme.TEXT_MUTED, 10.5f, false);
+        gpuSub.setPadding(0, dp(1), dp(6), 0);
+        gpuSub.setSingleLine(true);
+        gpuSub.setEllipsize(TextUtils.TruncateAt.END);
+        gpuLeft.addView(gpuSub);
+        gpuCard.addView(gpuLeft, new LinearLayout.LayoutParams(dp(238), ViewGroup.LayoutParams.WRAP_CONTENT));
+        gpuChart = new GpuChartView(getContext());
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(0, dp(102), 1f);
+        glp.leftMargin = dp(4);
+        gpuCard.addView(gpuChart, glp);
+        LinearLayout.LayoutParams pg = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(132));
+        pg.topMargin = dp(8);
+        addView(gpuCard, pg);
 
         // 存储 + 网络
         LinearLayout row2 = new LinearLayout(getContext());
@@ -152,19 +196,20 @@ public class MonitorView extends LinearLayout {
         netCard.addView(net);
         addWeight(row2, netCard, 1f, dp(6));
 
-        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(160));
-        p2.topMargin = dp(12);
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(132));
+        p2.topMargin = dp(8);
         addView(row2, p2);
 
         // 主机
         LinearLayout hostCard = cardBg();
+        hostCard.setPadding(dp(14), dp(7), dp(14), dp(7));
         hostCard.addView(txt("主机", Theme.TEXT_TERTIARY, 14, false));
-        host = txt("--", Theme.TEXT_SECONDARY, 15, false);
-        host.setPadding(0, dp(6), 0, 0);
-        host.setLineSpacing(dp(4), 1f);
+        host = txt("--", Theme.TEXT_SECONDARY, 14, false);
+        host.setPadding(0, dp(3), 0, 0);
+        host.setLineSpacing(dp(2), 1f);
         hostCard.addView(host);
         LinearLayout.LayoutParams p3 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p3.topMargin = dp(12);
+        p3.topMargin = dp(8);
         addView(hostCard, p3);
 
         // 飞牛系统更新卡片
@@ -205,7 +250,7 @@ public class MonitorView extends LinearLayout {
         sysCard.addView(sysBtn);
 
         LinearLayout.LayoutParams p4 = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        p4.topMargin = dp(12);
+        p4.topMargin = dp(8);
         addView(sysCard, p4);
     }
 
@@ -317,6 +362,8 @@ public class MonitorView extends LinearLayout {
     public void start() {
         if (running) return;
         running = true;
+        gpuHistory.clear();
+        if (gpuChart != null) gpuChart.setSeries(gpuHistory);
         worker = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -363,6 +410,8 @@ public class MonitorView extends LinearLayout {
         double cpuPct, memPct, swapPct, load1, load5, load15, tempMax = Double.NaN;
         long memUsed, memTotal, swapUsed, swapTotal;
         int cores;
+        double gpuPct = Double.NaN, gpuTemp = Double.NaN;
+        String gpuTempSource = "";
         String tempText = "", fsText = "", netText = "", uptime = "", hostText = "";
     }
 
@@ -494,6 +543,16 @@ public class MonitorView extends LinearLayout {
         s.uptime = httpGet(base + "/api/4/uptime").replace("\"", "").trim();
         JSONObject sys = new JSONObject(httpGet(base + "/api/4/system"));
         s.hostText = sys.optString("hostname", "") + " · " + sys.optString("linux_distro", "") + "\n" + sys.optString("hr_name", "") + " · CPU " + sys.optString("os_name", "");
+
+        // GPU 负载（iGPU RC6 估算）与 GPU 温度（封装传感器）：来自 NAS 桥接
+        try {
+            JSONObject gpu = new JSONObject(httpGet(marketBase() + "/api/gpu"));
+            if (gpu.optBoolean("ok", false)) {
+                if (!gpu.isNull("usage")) s.gpuPct = gpu.optDouble("usage", Double.NaN);
+                if (!gpu.isNull("temp")) s.gpuTemp = gpu.optDouble("temp", Double.NaN);
+                s.gpuTempSource = gpu.optString("tempSource", "");
+            }
+        } catch (Exception ignored) {}
         return s;
     }
 
@@ -513,5 +572,13 @@ public class MonitorView extends LinearLayout {
         storage.setText(s.fsText);
         net.setText(s.netText);
         host.setText(s.hostText);
+        gpuUsage.setText(Double.isNaN(s.gpuPct) ? "--" : String.format(Locale.US, "%.1f%%", s.gpuPct));
+        gpuTemp.setText(Double.isNaN(s.gpuTemp) ? "--" : String.format(Locale.US, "%.0f°C", s.gpuTemp));
+        gpuSub.setText("iGPU · 封装温度与 CPU 共用");
+        if (!Double.isNaN(s.gpuPct)) {
+            gpuHistory.add((float) s.gpuPct);
+            while (gpuHistory.size() > GpuChartView.MAX_POINTS) gpuHistory.remove(0);
+        }
+        if (gpuChart != null) gpuChart.setSeries(gpuHistory);
     }
 }

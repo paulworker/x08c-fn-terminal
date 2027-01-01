@@ -7,16 +7,25 @@
 | 文件 | 职责 |
 |---|---|
 | `MainActivity.java` | 单 Activity Kiosk：顶部状态条、底部 5 项导航（首页/音乐/市场/监控/设置）、设置对话框、各页面显示与定时器启停、`recreate()` 换肤 |
-| `HomeView.java` | 首页自绘：时钟天气卡、正在播放卡、NAS 状态卡、飞牛系统卡；「原色/深色」分段切换；点击卡片进入对应页面 |
-| `MusicView.java` | 全屏自绘播放器：大封面、动态取色背景、歌词同步滚动、A-/A+ 字号、进度拖动、播放控制、曲库与播放列表按钮、播放列表弹窗 |
-| `MusicLibraryView.java` | 原生控件曲库：搜索、每日推荐 / 我的歌单 / 飞牛音乐 / 飞牛专辑 / 按歌手、专辑 6 列网格与年份排序、歌曲列表与播放按钮 |
-| `MusicPlayerManager.java` | 播放核心：MediaPlayer 播放、播放队列与模式、封面 / 歌词获取、飞牛音乐 API 与网易云桥接调用；负责本地缓存调度、下一首预取与 Hi-Res 转码路由 |
+| `HomeView.java` | 首页自绘：时钟天气卡（秒、节气/节假日、闹钟按钮、静态太阳图标与官方天气类型）、正在播放卡（专辑封面最大 300px）、NAS 状态卡（CPU 占用 + CPU 温度成组，随后内存占用；各硬盘温度与 SMART 健康度）、飞牛系统卡；「原色/深色」分段切换；1 秒刷新驱动数据轮询 |
+| `WeatherTypes.java` | 天气类型映射：WMO 代码 + 能见度/相对湿度 → 中国气象局常用天气现象中文类型与动画类别 |
+| `WeatherAnim.java` | v2.5.1 的旧版玻璃天气动画实现；v2.5.3 起首页恢复静态太阳图标，不再启用（文件仅作保留） |
+| `MusicView.java` | 全屏自绘播放器：更大的专辑封面（约 448px / 屏幕宽 35%）、动态取色背景、歌词同步滚动、A-/A+ 字号、进度拖动、播放控制、曲库与播放列表按钮、播放列表弹窗 |
+| `MusicLibraryView.java` | 原生控件曲库：搜索、每日推荐 / 我的歌单 / 飞牛音乐 / 飞牛专辑 / 按歌手、专辑 6 列网格与年份排序、歌曲列表与播放按钮；右上角网易云扫码登录按钮与二维码弹窗 |
+| `MusicPlayerManager.java` | 播放核心：MediaPlayer 播放、播放队列与模式、封面 / 歌词获取、飞牛音乐 API 与网易云桥接调用（含扫码登录 `/login/qr/*` 轮询）；负责本地缓存调度、下一首预取与 Hi-Res 转码路由 |
 | `AudioCacheServer.java` | 本机 `127.0.0.1` 随机端口音频代理：把下载中的缓存文件按 MediaPlayer 读取进度送出，支持 Range 与 chunked，实现边下边播 |
 | `MarketView.java` | 飞牛市场：系统更新卡、左侧官方分类栏、来源筛选、搜索、应用列表与图标缓存、一键安装轮询、已安装列表 |
-| `MonitorView.java` | 运行监控：Glances 指标（5 秒轮询）与飞牛系统更新卡（20 秒轮询） |
+| `MonitorView.java` | 运行监控：Glances 指标（3 秒轮询）、GPU 使用率/温度（来自 NAS 桥接 `/api/gpu`，3 秒轮询并保留 60 点历史）、飞牛系统更新卡（15 秒轮询） |
+| `GpuChartView.java` | 监控页 GPU 使用曲线：自绘 0–100% 折线图，60 个采样点（约 3 分钟），带网格、刻度、时间标注、渐变填充与当前点高亮，适配深浅主题 |
 | `Theme.java` | 全局双主题调色板（原色 / 深色）与持久化（`theme_dark`） |
 | `Overlay.java` | 离开终端（如进入系统设置）时显示「返回终端」悬浮圆钮（`SYSTEM_ALERT_WINDOW`） |
 | `BootReceiver.java` | 开机广播接收器，用于 Kiosk 自启动 |
+| `ChineseCalendar.java` | 二十四节气（通用公式）与 2025–2027 国内法定节假日/调休表，提供日期后缀标签 |
+| `AlarmStore.java` | 闹钟数据模型与持久化（`SharedPreferences("fnterm")` → `alarms` JSON），计算下一次响铃时间 |
+| `AlarmScheduler.java` | AlarmManager 精确调度：`setExactAndAllowWhileIdle`，使用指向 `AlarmActivity` 的 `PendingIntent`，支持稍后再响 5 分钟与开机重排 |
+| `AlarmReceiver.java` | 接收开机 / 时间变更 / 时区变更广播并重排闹钟；保留旧版 `ALARM_FIRE` 广播兼容 |
+| `AlarmActivity.java` | 全屏闹钟响铃界面：亮屏、循环响铃、关闭闹钟、稍后再响 5 分钟；处理一次性关闭与重复闹钟排下一次 |
+| `AlarmUI.java` | 闹钟管理弹窗：列表、新增/编辑（NumberPicker 时分、重复星期、快捷预设、标签）、开关、删除 |
 | `MessagesView.java` | 已废弃（原 Windows 消息看板），不包含在开源仓库中 |
 
 ### 1.1 主题系统
@@ -28,6 +37,11 @@
 
 ### 1.2 首页数据流
 
+- `ChineseCalendar` → 日期行节气/节假日后缀
+- Open-Meteo `current`（含 `weather_code`、`is_day`、`relative_humidity_2m`、`visibility`）→ `WeatherTypes` → 官方天气类型文本与最高/最低温；首页天气区使用静态太阳图标，无动画特效
+- 市场桥接 `/api/disks` → 各硬盘名称、容量、温度、SMART 健康度（首页 60 秒刷新，桥接 60 秒缓存）
+- 市场桥接 `/api/gpu` → GPU 使用率（`/sys/class/drm/card0/power/rc6_residency_ms` 空闲驻留时间差估算）与 GPU 温度（`x86_pkg_temp` / `coretemp` 封装传感器）；监控页 3 秒轮询并绘制曲线
+- `AlarmScheduler` + `AlarmStore` → 闹钟入口、精确闹钟调度与全屏响铃
 - `/api/overview`（market bridge）→ 飞牛系统卡：当前/最新版本、状态、可安装数、分类数
 - Glances `/api/4/cpu`、`/api/4/mem`、`/api/4/sensors` → NAS 状态卡
 - Open-Meteo `current` + `daily` → 天气
@@ -63,6 +77,8 @@
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/overview` | 首页用：系统更新状态、已安装数、商店数、可安装数、分类数、最近上架（未安装） |
 | GET | `/api/system` | 当前/最新版本、`hasUpdate`、`stateText` 等 |
+| GET | `/api/gpu` | iGPU 使用率（0–100%，基于 i915 RC6 空闲驻留时间差）与 GPU 温度（SoC 封装传感器）；无 iGPU / 无 RC6 节点时返回 `usage: null`；无需 root |
+| GET | `/api/disks` | 硬盘温度与健康度：`lsblk -J -d` 获取 `sd*` 硬盘，`sudo -n /usr/local/bin/x08c-disk-health /dev/sdX` 调 `smartctl -j -H -A -i -n standby`；60 秒缓存，`refresh=1` 强制刷新 |
 | POST | `/api/system/check` | 触发 fnOS 检查更新并返回最新状态 |
 | GET | `/api/installed` | 已安装应用列表（名称、版本、状态、图标） |
 | GET | `/api/market/meta` | 官方分类与来源及各自应用数量 |
@@ -82,6 +98,8 @@
 | `trim-cli raw appcgi.updatemgr.v1.status.get` / `check` | 系统更新 | 需登录会话 |
 | `sudo -n appcenter-cli install <app>` | 一键安装 | 通过 sudoers 精确授权 |
 | `ffmpeg` | Hi-Res 曲目转码 | 系统安装的 `ffmpeg`（默认 `/usr/bin/ffmpeg`，可用环境变量 `FFMPEG` 覆盖） |
+| `lsblk` | 硬盘列表/容量 | `lsblk -J -d -o NAME,MODEL,SERIAL,SIZE,ROTA,TRAN` |
+| `sudo -n /usr/local/bin/x08c-disk-health /dev/sdX` | SMART 温度与健康度 | 只读包装脚本，仅接受 `/dev/sd[a-z]`，通过 sudoers 精确免密授权；底层调用 `smartctl -j -H -A -i -n standby`（`smartmontools`） |
 
 ## 三、界面层次与交互约定
 

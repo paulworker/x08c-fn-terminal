@@ -1,5 +1,6 @@
 package com.x08c.fnterminal;
 
+import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
@@ -61,6 +62,7 @@ public class HomeView extends View {
 
     private final RectF rClock = new RectF();
     private final RectF rThemeToggle = new RectF();
+    private final RectF rAlarm = new RectF();
     private final RectF rNow = new RectF();
     private final RectF rNas = new RectF();
     private final RectF rMsg = new RectF();
@@ -83,8 +85,17 @@ public class HomeView extends View {
     private volatile boolean weatherOk = false;
     private volatile double weatherTemp = Double.NaN, weatherMax = Double.NaN, weatherMin = Double.NaN;
     private volatile String weatherText = "";
+    private volatile String weatherRange = "";
     private volatile boolean fetchingWeather = false;
     private long lastWeatherFetch = 0;
+
+    public static class DiskInfo {
+        public String name = "", sizeText = "", health = "unknown", healthText = "未知", type = "";
+        public int temp = Integer.MIN_VALUE;
+    }
+    private volatile DiskInfo[] disks = new DiskInfo[0];
+    private volatile boolean fetchingDisks = false;
+    private long lastDisksFetch = 0;
 
     private final Runnable tick = new Runnable() {
         @Override
@@ -94,6 +105,7 @@ public class HomeView extends View {
             if (!fetchingGlances && now - lastGlancesFetch > 5000) fetchGlances();
             if (!fetchingMsg && now - lastMsgFetch > 3000) fetchMessages();
             if (!fetchingWeather && now - lastWeatherFetch > 600000) fetchWeather();
+            if (!fetchingDisks && now - lastDisksFetch > 60000) fetchDisks();
             invalidate();
             ui.postDelayed(this, 1000);
         }
@@ -118,6 +130,7 @@ public class HomeView extends View {
         lastGlancesFetch = 0;
         lastMsgFetch = 0;
         lastWeatherFetch = 0;
+        lastDisksFetch = 0;
         invalidate();
     }
 
@@ -199,6 +212,8 @@ public class HomeView extends View {
                             String unit = o.optString("unit", "");
                             String type = o.optString("type", "");
                             if (!"C".equals(unit) || !type.toLowerCase(Locale.US).contains("temp")) continue;
+                            String label = o.optString("label", "");
+                            if (label.startsWith("drivetemp") || label.startsWith("acpitz")) continue;
                             double v = o.optDouble("value", Double.NaN);
                             if (Double.isNaN(v)) continue;
                             if (Double.isNaN(max) || v > max) max = v;
@@ -266,27 +281,72 @@ public class HomeView extends View {
             @Override
             public void run() {
                 try {
-                    String lat = getStr("weather_lat", "29.563");
-                    String lon = getStr("weather_lon", "106.551");
+                    String lat = getStr("weather_lat", "31.230");
+                    String lon = getStr("weather_lon", "121.474");
                     String url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon
-                            + "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1";
+                            + "&current=temperature_2m,weather_code,is_day,relative_humidity_2m,visibility,wind_speed_10m"
+                            + "&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1";
                     JSONObject root = new JSONObject(httpGet(url, 4000));
                     JSONObject cur = root.optJSONObject("current");
                     if (cur == null) throw new Exception("no current");
                     weatherTemp = cur.optDouble("temperature_2m", Double.NaN);
-                    weatherText = weatherDesc(cur.optInt("weather_code", -1));
+                    int code = cur.optInt("weather_code", -1);
+                    boolean day = cur.optInt("is_day", 1) == 1;
+                    double rh = cur.optDouble("relative_humidity_2m", Double.NaN);
+                    double vis = cur.optDouble("visibility", Double.NaN);
+                    WeatherTypes.Info info = WeatherTypes.refineDry(WeatherTypes.classify(code, day, rh, vis), rh, vis);
+                    weatherText = info.label;
                     JSONObject daily = root.optJSONObject("daily");
+                    String range = "";
                     if (daily != null) {
                         JSONArray mx = daily.optJSONArray("temperature_2m_max");
                         JSONArray mn = daily.optJSONArray("temperature_2m_min");
                         if (mx != null && mx.length() > 0) weatherMax = mx.optDouble(0, Double.NaN);
                         if (mn != null && mn.length() > 0) weatherMin = mn.optDouble(0, Double.NaN);
+                        if (!Double.isNaN(weatherMax) && !Double.isNaN(weatherMin)) {
+                            range = String.format(Locale.US, "最高 %.0f° · 最低 %.0f°", weatherMax, weatherMin);
+                        }
                     }
+                    weatherRange = range;
                     weatherOk = true;
                 } catch (Exception e) {
                     weatherOk = false;
                 } finally {
                     fetchingWeather = false;
+                }
+            }
+        });
+    }
+
+    /** 首页 NAS 状态卡：硬盘温度与 SMART 健康度（来自 NAS 桥接 /api/disks）。 */
+    private void fetchDisks() {
+        fetchingDisks = true;
+        lastDisksFetch = System.currentTimeMillis();
+        io.execute(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    JSONObject root = new JSONObject(httpGet(marketBase() + "/api/disks", 6000));
+                    JSONArray arr = root.optJSONArray("disks");
+                    if (arr == null) throw new Exception("no disks");
+                    DiskInfo[] out = new DiskInfo[arr.length()];
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) { out[i] = new DiskInfo(); continue; }
+                        DiskInfo d = new DiskInfo();
+                        d.name = o.optString("name", "");
+                        d.sizeText = o.optString("sizeText", "");
+                        d.type = o.optString("type", "");
+                        d.health = o.optString("health", "unknown");
+                        d.healthText = o.optString("healthText", "未知");
+                        if (!o.isNull("temp")) d.temp = o.optInt("temp", Integer.MIN_VALUE);
+                        out[i] = d;
+                    }
+                    disks = out;
+                } catch (Exception ignored) {
+                    // 保留上一次成功获取的硬盘信息
+                } finally {
+                    fetchingDisks = false;
                 }
             }
         });
@@ -467,30 +527,58 @@ public class HomeView extends View {
             c.drawText(label, lcx - tp.measureText(label) / 2f, tgY + tgH / 2f + sp(4f), tp);
         }
 
-        String hhmm = new SimpleDateFormat("HH:mm", Locale.US).format(date);
-        float clockSize = sp(82);
-        setText(clockSize, Theme.TEXT_PRIMARY, true);
-        c.drawText(hhmm, rClock.left + pad - clockSize * 0.03f, rClock.top + rClock.height() * 0.72f, tp);
-
-        String dateStr = new SimpleDateFormat("M 月 d 日", Locale.CHINA).format(date) + " · " + weekdayCN(now.get(Calendar.DAY_OF_WEEK) - 1);
-        setText(sp(15), Theme.TEXT_SECONDARY, true);
-        c.drawText(dateStr, rClock.left + pad, rClock.bottom - pad - sp(2), tp);
-
-        // 天气（平铺在时钟卡右侧，用细分割线，不再嵌套玻璃）
         float wW = 226f;
         float wx = rClock.right - pad - wW;
+        String hhmm = new SimpleDateFormat("HH:mm", Locale.US).format(date);
+        float clockSize = sp(82);
+        float clockX = rClock.left + pad - clockSize * 0.03f;
+        float clockBase = rClock.top + rClock.height() * 0.72f;
+        setText(clockSize, Theme.TEXT_PRIMARY, true);
+        c.drawText(hhmm, clockX, clockBase, tp);
+        float hhmmW = tp.measureText(hhmm);
+        String secStr = new SimpleDateFormat(":ss", Locale.US).format(date);
+        setText(sp(28), Theme.TEXT_TERTIARY, true);
+        c.drawText(secStr, clockX + hhmmW + sp(3), clockBase, tp);
+
+        String dateBase = new SimpleDateFormat("M 月 d 日", Locale.CHINA).format(date) + " · " + weekdayCN(now.get(Calendar.DAY_OF_WEEK) - 1);
+        String dateTag = ChineseCalendar.suffix(now);
+        String dateStr = dateTag.isEmpty() ? dateBase : (dateBase + " · " + dateTag);
+        float leftMaxW = wx - sp(16) - (rClock.left + pad) - sp(6);
+        setText(sp(15), Theme.TEXT_SECONDARY, true);
+        c.drawText(fit(dateStr, sp(15), true, leftMaxW), rClock.left + pad, rClock.bottom - pad - sp(2), tp);
+
+        // 闹钟按钮（时钟卡左上区域右侧，点时间/闹钟均可管理）
+        float alarmW = sp(66), alarmH = sp(26);
+        float alarmX = wx - sp(28) - alarmW;
+        float alarmY = rClock.top + pad - sp(9);
+        rAlarm.set(alarmX - sp(6), alarmY - sp(6), alarmX + alarmW + sp(6), alarmY + alarmH + sp(6));
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(Theme.SOFT_FILL);
+        c.drawRoundRect(new RectF(alarmX, alarmY, alarmX + alarmW, alarmY + alarmH), alarmH / 2f, alarmH / 2f, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f);
+        paint.setColor(Theme.CARD_STROKE);
+        c.drawRoundRect(new RectF(alarmX, alarmY, alarmX + alarmW, alarmY + alarmH), alarmH / 2f, alarmH / 2f, paint);
+        paint.setStyle(Paint.Style.FILL);
+        setText(sp(11.5f), Theme.ACCENT, true);
+        String alarmTxt = "闹钟";
+        c.drawText(alarmTxt, alarmX + alarmW / 2f - tp.measureText(alarmTxt) / 2f, alarmY + alarmH / 2f + sp(4f), tp);
+
+        // 天气（平铺在时钟卡右侧，用细分割线，不再嵌套玻璃）
         paint.setShader(null);
         paint.setColor(Theme.DIVIDER);
         paint.setStrokeWidth(1.2f);
         c.drawLine(wx - sp(16), rClock.top + pad, wx - sp(16), rClock.bottom - pad, paint);
 
-        // 太阳/天气小图标
+        // 太阳/天气小图标（恢复原来的静态样式）
+        paint.setShader(null);
         paint.setColor(0xFFF5A524);
         c.drawCircle(wx + wW - sp(18), rClock.top + pad + sp(14), sp(11), paint);
         paint.setColor(0x55F5A524);
         c.drawCircle(wx + wW - sp(18), rClock.top + pad + sp(14), sp(16), paint);
 
-        String city = getStr("weather_city", "重庆");
+        String city = getStr("weather_city", "上海");
         setText(sp(14), Theme.TEXT_SECONDARY, true);
         c.drawText(city, wx, rClock.top + pad + sp(18), tp);
 
@@ -501,10 +589,12 @@ public class HomeView extends View {
             c.drawText(wt, wx - sp(2), tempY, tp);
             float ww = tp.measureText(wt);
             setText(sp(15), Theme.TEXT_TERTIARY, false);
-            c.drawText(weatherText, wx + ww + sp(10), tempY - sp(4), tp);
-            if (!Double.isNaN(weatherMax) && !Double.isNaN(weatherMin)) {
+            float descX = wx + ww + sp(10);
+            float descMax = rClock.right - pad - descX;
+            c.drawText(fit(weatherText, sp(15), false, descMax), descX, tempY - sp(4), tp);
+            if (weatherRange != null && !weatherRange.isEmpty()) {
                 setText(sp(11.5f), Theme.TEXT_TERTIARY, false);
-                c.drawText(String.format(Locale.US, "最高 %.0f° · 最低 %.0f°", weatherMax, weatherMin), wx, rClock.bottom - pad - sp(2), tp);
+                c.drawText(weatherRange, wx, rClock.bottom - pad - sp(2), tp);
             }
         } else {
             setText(sp(12.5f), Theme.TEXT_MUTED, false);
@@ -530,7 +620,7 @@ public class HomeView extends View {
         if (hsv[1] < 0.5f) hsv[1] = 0.55f;
         accent = Color.HSVToColor(hsv);
 
-        float coverSize = Math.min(rNow.height() - pad * 2f, 236f);
+        float coverSize = Math.min(rNow.height() - pad * 2f, 300f);
         float coverTop = rNow.top + (rNow.height() - coverSize) / 2f;
         RectF cr = new RectF(rNow.left + pad, coverTop, rNow.left + pad + coverSize, coverTop + coverSize);
 
@@ -664,46 +754,109 @@ public class HomeView extends View {
             c.drawText("监控未连接", rNas.left + pad, rNas.top + rNas.height() * 0.55f, tp);
             return;
         }
-        // 右上角运行状态
+        // 综合运行状态：有硬盘异常时优先提示
+        DiskInfo[] ds = disks;
+        boolean diskBad = false, diskWarn = false;
+        for (DiskInfo d : ds) {
+            if (d == null) continue;
+            if ("bad".equals(d.health)) diskBad = true;
+            else if ("warn".equals(d.health)) diskWarn = true;
+        }
+        int statusColor = diskBad ? 0xFFEF4444 : (diskWarn ? 0xFFF59E0B : 0xFF10B981);
+        String statusText = diskBad ? "硬盘异常" : (diskWarn ? "硬盘注意" : "运行良好");
         paint.setShader(null);
-        paint.setColor(0xFF10B981);
+        paint.setColor(statusColor);
         c.drawCircle(rNas.right - pad - 58f, rNas.top + pad + sp(7), 4.5f, paint);
         setText(sp(11), Theme.TEXT_SECONDARY, true);
-        c.drawText("运行良好", rNas.right - pad - 49f, rNas.top + pad + sp(11), tp);
+        c.drawText(statusText, rNas.right - pad - 49f, rNas.top + pad + sp(11), tp);
 
-        String[] labels = {"CPU", "内存", "温度"};
+        // 指标：CPU 占用 + CPU 温度 作为一组，随后才是内存占用
+        String[] labels = {"CPU 占用", "CPU 温度", "内存占用"};
         String[] vals = {
                 String.format(Locale.US, "%.0f%%", Double.isNaN(cpuPct) ? 0 : cpuPct),
-                String.format(Locale.US, "%.0f%%", Double.isNaN(memPct) ? 0 : memPct),
-                Double.isNaN(tempC) ? "--" : String.format(Locale.US, "%.0f°", tempC)
+                Double.isNaN(tempC) ? "--" : String.format(Locale.US, "%.0f°C", tempC),
+                String.format(Locale.US, "%.0f%%", Double.isNaN(memPct) ? 0 : memPct)
         };
         double[] fracs = {
                 Double.isNaN(cpuPct) ? 0 : cpuPct / 100.0,
-                Double.isNaN(memPct) ? 0 : memPct / 100.0,
-                Double.isNaN(tempC) ? 0 : Math.max(0, Math.min(1, (tempC - 20) / 60.0))
+                Double.isNaN(tempC) ? 0 : Math.max(0, Math.min(1, (tempC - 20) / 60.0)),
+                Double.isNaN(memPct) ? 0 : memPct / 100.0
         };
-        int[] cols = {Theme.ACCENT, 0xFF0EA5E9, 0xFFF97316};
-        float colW = (rNas.width() - pad * 2f) / 3f;
-        float baseY = rNas.top + rNas.height() * 0.42f;
+        int[] cols = {Theme.ACCENT, 0xFFF97316, 0xFF0EA5E9};
+        float innerW = rNas.width() - pad * 2f;
+        float wCpu = innerW * 0.29f;
+        float wTemp = innerW * 0.29f;
+        float mx0 = rNas.left + pad;
+        float mx1 = mx0 + wCpu + 8f;
+        float divX = mx1 + wTemp + 14f;
+        float mx2 = divX + 14f;
+        float wMem = rNas.right - pad - mx2;
+        float[] xs = {mx0, mx1, mx2};
+        float[] ws = {wCpu - 6f, wTemp - 6f, wMem};
+        float baseY = rNas.top + rNas.height() * 0.355f;
+        // 仅在 CPU 组与内存之间画分隔线，视觉上把 CPU 占用/温度归为一组
+        paint.setShader(null);
+        paint.setColor(Theme.DIVIDER);
+        paint.setStrokeWidth(1.2f);
+        c.drawLine(divX, baseY - 4f, divX, baseY + 48f, paint);
         for (int i = 0; i < 3; i++) {
-            float x = rNas.left + pad + i * colW;
-            if (i > 0) {
-                paint.setShader(null);
-                paint.setColor(Theme.DIVIDER);
-                paint.setStrokeWidth(1.2f);
-                c.drawLine(x - 8f, baseY - 4f, x - 8f, baseY + 52f, paint);
-            }
+            float x = xs[i];
+            float bw = ws[i];
             setText(sp(10.5f), Theme.TEXT_TERTIARY, true);
-            c.drawText(labels[i], x + (i > 0 ? 6f : 0f), baseY, tp);
-            setText(sp(24), Theme.TEXT_PRIMARY, true);
-            c.drawText(vals[i], x + (i > 0 ? 6f : 0f), baseY + 30f, tp);
-            float bw = colW - 20f;
-            float by = baseY + 42f;
+            c.drawText(labels[i], x, baseY, tp);
+            setText(sp(i == 1 ? 21.5f : 23f), Theme.TEXT_PRIMARY, true);
+            c.drawText(vals[i], x, baseY + 29f, tp);
+            float by = baseY + 40f;
             paint.setShader(null);
             paint.setColor(Theme.SOFT_FILL);
-            c.drawRoundRect(new RectF(x, by, x + bw, by + 5f), 2.5f, 2.5f, paint);
+            c.drawRoundRect(new RectF(x, by, x + bw, by + 4.5f), 2.25f, 2.25f, paint);
             paint.setColor(cols[i]);
-            c.drawRoundRect(new RectF(x, by, x + (float) (bw * fracs[i]), by + 5f), 2.5f, 2.5f, paint);
+            c.drawRoundRect(new RectF(x, by, x + (float) (bw * fracs[i]), by + 4.5f), 2.25f, 2.25f, paint);
+        }
+
+        // 底部：硬盘温度与 SMART 健康度（最多展示 4 块）
+        float stripTop = rNas.bottom - pad - 44f;
+        paint.setShader(null);
+        paint.setColor(Theme.DIVIDER);
+        paint.setStrokeWidth(1f);
+        c.drawLine(rNas.left + pad, stripTop - 8f, rNas.right - pad, stripTop - 8f, paint);
+        if (ds.length == 0) {
+            setText(sp(11), Theme.TEXT_MUTED, false);
+            c.drawText("硬盘温度与健康度获取中…", rNas.left + pad, stripTop + 23f, tp);
+            return;
+        }
+        int show = Math.min(4, ds.length);
+        float gap = 8f;
+        float chipW = (rNas.width() - pad * 2f - gap * (show - 1)) / show;
+        for (int i = 0; i < show; i++) {
+            DiskInfo d = ds[i];
+            if (d == null) continue;
+            float x1 = rNas.left + pad + i * (chipW + gap);
+            float y1 = stripTop;
+            paint.setShader(null);
+            paint.setColor(Theme.SOFT_FILL);
+            c.drawRoundRect(new RectF(x1, y1, x1 + chipW, y1 + 44f), 9f, 9f, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1f);
+            paint.setColor(Theme.CARD_STROKE);
+            c.drawRoundRect(new RectF(x1, y1, x1 + chipW, y1 + 44f), 9f, 9f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            String top = (d.name == null ? "--" : d.name) + (d.sizeText == null || d.sizeText.isEmpty() ? "" : " · " + d.sizeText);
+            setText(sp(9.5f), Theme.TEXT_TERTIARY, true);
+            c.drawText(fit(top, sp(9.5f), true, chipW - 14f), x1 + 7f, y1 + 14f, tp);
+            boolean hasTemp = d.temp != Integer.MIN_VALUE && d.temp > -100 && d.temp < 150;
+            String tv = hasTemp ? (d.temp + "°C") : "--°C";
+            int tc = Theme.TEXT_PRIMARY;
+            if (hasTemp && d.temp >= 55) tc = 0xFFEF4444;
+            else if (hasTemp && d.temp >= 48) tc = 0xFFF59E0B;
+            setText(sp(15f), tc, true);
+            c.drawText(tv, x1 + 7f, y1 + 35f, tp);
+            float tempW = tp.measureText(tv);
+            String ht = d.healthText == null || d.healthText.isEmpty() ? "未知" : d.healthText;
+            int hc = "good".equals(d.health) ? 0xFF34D399 : ("warn".equals(d.health) ? 0xFFF59E0B : ("bad".equals(d.health) ? 0xFFEF4444 : Theme.TEXT_MUTED));
+            setText(sp(10.5f), hc, true);
+            float hx = x1 + chipW - 7f - tp.measureText(ht);
+            c.drawText(ht, Math.max(hx, x1 + 7f + tempW + 4f), y1 + 34f, tp);
         }
     }
 
@@ -793,7 +946,11 @@ public class HomeView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float x = e.getX(), y = e.getY();
-            if (rThemeToggle.contains(x, y)) {
+            if (rAlarm.contains(x, y)) {
+                if (getContext() instanceof Activity) {
+                    AlarmUI.showListDialog((Activity) getContext(), null);
+                }
+            } else if (rThemeToggle.contains(x, y)) {
                 Theme.toggle(getContext());
                 if (listener != null) listener.onThemeChanged();
             } else if (rMusicPlay.contains(x, y)) {
