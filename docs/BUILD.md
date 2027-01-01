@@ -22,7 +22,7 @@ export KEY_ALIAS='your-key-alias'
 export KEY_PASS='your-key-password'
 
 bash scripts/build_apk.sh
-# 输出：app/dist/x08c-fn-terminal-v2.5.3.apk
+# 输出：app/dist/x08c-fn-terminal-v2.5.5.apk
 ```
 
 ## 手动构建步骤
@@ -60,16 +60,16 @@ cp "$WORK/dexout/classes.dex" "$WORK/classes.dex"
 "$JAVA_HOME/bin/java" -jar "$BT/lib/apksigner.jar" sign \
   --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" \
   --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
-  --out app/dist/x08c-fn-terminal-v2.5.3.apk "$WORK/aligned.apk"
+  --out app/dist/x08c-fn-terminal-v2.5.5.apk "$WORK/aligned.apk"
 
 # 5. 校验签名
 "$JAVA_HOME/bin/java" -jar "$BT/lib/apksigner.jar" verify --print-certs \
-  app/dist/x08c-fn-terminal-v2.5.3.apk
+  app/dist/x08c-fn-terminal-v2.5.5.apk
 ```
 
 ## 签名密钥说明
 
-- 仓库 **不包含** 原作者的 `fnterm.keystore` 与密码；首次发布 APK 时使用原作者自签名证书（CN=FnTerm, O=X08C），升级安装需要同一证书签名。
+- 仓库 **不包含** 原作者的 `fnterm.keystore` 与密码；首次发布 APK 时使用原作者自签名证书（CN=FnTerm），升级安装需要同一证书签名。
 - 如果你要长期维护自己的分支，请生成并妥善保管自己的 keystore，并替换 `AndroidManifest.xml` 版本号后重新构建：
 
 ```bash
@@ -88,7 +88,7 @@ keytool -genkeypair -v -keystore my-release.keystore -alias mykey \
 ## 调试
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.5.3.apk
+adb install -r app/dist/x08c-fn-terminal-v2.5.5.apk
 adb shell am start -n com.x08c.fnterminal/.MainActivity
 adb logcat -s AndroidRuntime | tail -n 50
 ```

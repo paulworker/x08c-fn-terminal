@@ -46,9 +46,10 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
 
     private static final int PAGE_HOME = 0;
     private static final int PAGE_MUSIC = 1;
-    private static final int PAGE_MESSAGES = 2;
-    private static final int PAGE_MONITOR = 3;
-    private static final int PAGE_LIBRARY = 4;
+    private static final int PAGE_MIJIA = 2;
+    private static final int PAGE_MESSAGES = 3;
+    private static final int PAGE_MONITOR = 4;
+    private static final int PAGE_LIBRARY = 5;
 
     private SharedPreferences prefs;
     private MusicPlayerManager player;
@@ -56,6 +57,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
     private HomeView homeView;
     private MusicView musicView;
     private MarketView marketView;
+    private MijiaView mijiaView;
     private MonitorView monitorView;
     private MusicLibraryView libraryView;
     private TextView sectionView;
@@ -110,12 +112,14 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         musicView = new MusicView(this);
         musicView.setListener(this);
         marketView = new MarketView(this);
+        mijiaView = new MijiaView(this);
         monitorView = new MonitorView(this);
         libraryView = new MusicLibraryView(this);
         libraryView.setListener(this);
 
         addPage(root, homeView);
         addPage(root, musicView);
+        addPage(root, mijiaView);
         addPage(root, marketView);
         addPage(root, monitorView);
         addPage(root, libraryView);
@@ -170,6 +174,10 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         addNav(bottom, "音乐", new Runnable() {
             @Override
             public void run() { showPage(PAGE_MUSIC); }
+        });
+        addNav(bottom, "米家", new Runnable() {
+            @Override
+            public void run() { showPage(PAGE_MIJIA); }
         });
         addNav(bottom, "市场", new Runnable() {
             @Override
@@ -247,6 +255,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         homeView.setVisible(false);
         musicView.setVisible(false);
         marketView.stop();
+        mijiaView.stop();
         monitorView.stop();
         libraryView.setVisible(false);
     }
@@ -256,6 +265,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         homeView.setVisibility(View.GONE);
         musicView.setVisibility(View.GONE);
         marketView.setVisibility(View.GONE);
+        mijiaView.setVisibility(View.GONE);
         monitorView.setVisibility(View.GONE);
         libraryView.setVisibility(View.GONE);
 
@@ -275,6 +285,10 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
             musicView.setVisibility(View.VISIBLE);
             musicView.setVisible(true);
             name = "音乐";
+        } else if (page == PAGE_MIJIA) {
+            mijiaView.setVisibility(View.VISIBLE);
+            mijiaView.start();
+            name = "米家";
         } else if (page == PAGE_MESSAGES) {
             marketView.setVisibility(View.VISIBLE);
             marketView.start();
@@ -289,7 +303,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
             name = "曲库";
         }
         if (sectionView != null) sectionView.setText("· " + name);
-        updateNav(page <= 3 ? page : PAGE_MUSIC);
+        updateNav(page <= 4 ? page : PAGE_MUSIC);
     }
 
     // ------------------------------------------------------------ listeners
@@ -559,6 +573,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         // 恢复当前页的定时刷新（音乐继续后台播放，不因切页中断）
         if (currentPage == PAGE_HOME) homeView.setVisible(true);
         else if (currentPage == PAGE_MUSIC) musicView.setVisible(true);
+        else if (currentPage == PAGE_MIJIA) mijiaView.start();
         else if (currentPage == PAGE_MESSAGES) marketView.start();
         else if (currentPage == PAGE_MONITOR) monitorView.start();
         else if (currentPage == PAGE_LIBRARY) libraryView.setVisible(true);
@@ -591,6 +606,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         if (homeView != null) homeView.setVisible(false);
         if (musicView != null) musicView.setVisible(false);
         if (marketView != null) marketView.stop();
+        if (mijiaView != null) mijiaView.stop();
         if (monitorView != null) monitorView.stop();
         super.onDestroy();
     }

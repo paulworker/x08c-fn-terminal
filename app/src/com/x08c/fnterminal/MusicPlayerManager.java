@@ -1070,64 +1070,7 @@ public class MusicPlayerManager {
         updateSession();
 
         if ("netease".equals(t.source)) {
-            io.execute(new Runnable() {
-                @Override
-                public void run() {
-                    try {
-                        final String url = resolveNeteaseUrl(t);
-                        // 播放时补查一次歌曲详情：拿高清封面、专辑名和发行时间
-                        try {
-                            JSONObject det = new JSONObject(ncmGet("/song/detail?ids=" + t.nid + "&timestamp=" + System.currentTimeMillis()));
-                            JSONArray songs = det.optJSONArray("songs");
-                            if (songs != null && songs.length() > 0) {
-                                JSONObject s0 = songs.optJSONObject(0);
-                                JSONObject al = s0 == null ? null : s0.optJSONObject("al");
-                                if (al != null) {
-                                    String pic = al.optString("picUrl", "");
-                                    if ((t.coverId == null || t.coverId.isEmpty()) && !pic.isEmpty()) {
-                                        t.picUrl = pic;
-                                        t.coverId = pic;
-                                    }
-                                    if (t.album == null || t.album.isEmpty()) t.album = al.optString("name", "");
-                                    String rl = fmtReleaseMs(al.optLong("publishTime", 0));
-                                    if (rl.isEmpty()) {
-                                        long alId = al.optLong("id", 0);
-                                        if (alId > 0) {
-                                            try {
-                                                JSONObject ab = new JSONObject(ncmGet("/album?id=" + alId + "&timestamp=" + System.currentTimeMillis()));
-                                                JSONObject albumObj = ab.optJSONObject("album");
-                                                if (albumObj != null) rl = fmtReleaseMs(albumObj.optLong("publishTime", 0));
-                                            } catch (Exception ignored) {}
-                                        }
-                                    }
-                                    if (!rl.isEmpty()) t.releaseDate = rl;
-                                }
-                            }
-                        } catch (Exception ignored) {}
-                        requestCover(t.coverId, null);
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                Track cur = currentTrack();
-                                if (cur == null || !cur.guid.equals(t.guid)) return;
-                                startStream(url, false);
-                            }
-                        });
-                    } catch (final Exception e) {
-                        main.post(new Runnable() {
-                            @Override
-                            public void run() {
-                                Track cur = currentTrack();
-                                if (cur == null || !cur.guid.equals(t.guid)) return;
-                                preparing = false;
-                                playing = false;
-                                status = friendly(e);
-                                updateSession();
-                            }
-                        });
-                    }
-                }
-            });
+            playNeteaseTrack(t, seq);
             return;
         }
         playFnosTrack(t, seq);
@@ -1147,7 +1090,8 @@ public class MusicPlayerManager {
         return null;
     }
 
-    private void cleanupTrackCache() {
+    /** 只保留最新 2 首且总大小不超过上限；protectKey 对应的当前播放缓存永不删除。 */
+    private void cleanupTrackCache(String protectKey) {
         File dir = new File(ctx.getCacheDir(), "audio_cache");
         File[] fs = dir.listFiles();
         if (fs == null) return;
@@ -1156,18 +1100,21 @@ public class MusicPlayerManager {
         });
         long MAX_TOTAL = 560L * 1024 * 1024; // Hi-Res FLAC 单首可达 200MB+，控制缓存总占用
         long total = 0;
+        int kept = 0;
         for (int i = 0; i < fs.length; i++) {
             File f = fs[i];
-            total += f.length();
-            // 保留最新 2 首，且总大小不超过上限；更旧的直接删除
-            if (i >= 2 || total > MAX_TOTAL) {
-                total -= f.length();
+            boolean protect = protectKey != null && f.getName().startsWith(protectKey + ".");
+            long len = f.length();
+            if (!protect && (kept >= 2 || total + len > MAX_TOTAL)) {
                 try { f.delete(); } catch (Exception ignored) {}
+                continue;
             }
+            total += len;
+            kept++;
         }
     }
 
-    private File downloadFnosTrack(Track t) throws Exception {
+    private File downloadFnosTrack(Track t, String protectKey) throws Exception {
         File dir = new File(ctx.getCacheDir(), "audio_cache");
         if (!dir.exists()) dir.mkdirs();
         final String key = cacheKey(t);
@@ -1192,6 +1139,7 @@ public class MusicPlayerManager {
         byte[] buf = new byte[16384];
         int n;
         long total = 0;
+        long len = c.getContentLength();
         try {
             while ((n = in.read(buf)) > 0) {
                 out.write(buf, 0, n);
@@ -1203,13 +1151,14 @@ public class MusicPlayerManager {
             try { in.close(); } catch (Exception ignored) {}
             c.disconnect();
         }
+        if (len > 0 && total < len) throw new Exception("缓存不完整 " + total + "/" + len);
         File dst = new File(dir, key + ext);
         if (dst.exists()) dst.delete();
         if (!tmp.renameTo(dst)) {
             try { tmp.delete(); } catch (Exception ignored) {}
             throw new Exception("缓存文件重命名失败");
         }
-        cleanupTrackCache();
+        cleanupTrackCache(protectKey);
         return dst;
     }
 
@@ -1229,7 +1178,7 @@ public class MusicPlayerManager {
         return api() + "track/stream?guid=" + enc(t.guid);
     }
 
-    private AudioCacheServer ensureCacheServer() {
+    private synchronized AudioCacheServer ensureCacheServer() {
         if (cacheServer != null) return cacheServer;
         try {
             AudioCacheServer srv = new AudioCacheServer(ctx);
@@ -1243,7 +1192,245 @@ public class MusicPlayerManager {
     }
 
     private String cacheKey(Track t) {
+        if ("netease".equals(t.source)) return "ne_" + t.nid;
         return needsDownsample(t) ? t.guid + ".ds" : t.guid;
+    }
+
+    /** 网易云歌曲：先解析直链，再交给本机代理边下边播 + 整首缓存，避免远程流中途断开导致短暂中断重连。 */
+    private void playNeteaseTrack(final Track t, final int seq) {
+        if (t.nid <= 0) {
+            preparing = false;
+            playing = false;
+            status = "网易云：歌曲信息不完整";
+            updateSession();
+            return;
+        }
+        final String key = cacheKey(t);
+        final File hit = findCachedTrack(key);
+        if (hit != null) {
+            Log.i("FnPlayer", "netease cache hit size=" + hit.length() + " track=" + t.title);
+            startStream(hit.getAbsolutePath(), false);
+            prefetchNextTrack(seq);
+            fillNeteaseDetail(t);
+            return;
+        }
+        io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    final String url = resolveNeteaseUrl(t);
+                    final AudioCacheServer srv = ensureCacheServer();
+                    if (srv == null) {
+                        main.post(new Runnable() {
+                            @Override public void run() {
+                                if (seq != loadSeq) return;
+                                Track cur = currentTrack();
+                                if (cur == null || !cur.guid.equals(t.guid)) return;
+                                startStream(url, false);
+                            }
+                        });
+                        fillNeteaseDetail(t);
+                        return;
+                    }
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (seq != loadSeq) return;
+                            Track cur = currentTrack();
+                            if (cur == null || !cur.guid.equals(t.guid)) return;
+                            final AudioCacheServer.Task task = new AudioCacheServer.Task(key);
+                            srv.putTask(task);
+                            Log.i("FnPlayer", "netease proxy play track=" + t.title + " key=" + key);
+                            startStream("http://127.0.0.1:" + srv.getPort() + "/audio?guid=" + enc(key), false);
+                            io.execute(new Runnable() {
+                                @Override public void run() { runNeteaseCacheTask(t, url, task, seq); }
+                            });
+                            fillNeteaseDetail(t);
+                        }
+                    });
+                } catch (final Exception e) {
+                    main.post(new Runnable() {
+                        @Override public void run() {
+                            if (seq != loadSeq) return;
+                            preparing = false;
+                            playing = false;
+                            status = friendly(e);
+                            updateSession();
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    /** 补查网易云歌曲详情：高清封面、专辑名与发行时间。 */
+    private void fillNeteaseDetail(final Track t) {
+        if (t.nid <= 0) return;
+        io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    JSONObject det = new JSONObject(ncmGet("/song/detail?ids=" + t.nid + "&timestamp=" + System.currentTimeMillis()));
+                    JSONArray songs = det.optJSONArray("songs");
+                    if (songs != null && songs.length() > 0) {
+                        JSONObject s0 = songs.optJSONObject(0);
+                        JSONObject al = s0 == null ? null : s0.optJSONObject("al");
+                        if (al != null) {
+                            String pic = al.optString("picUrl", "");
+                            if ((t.coverId == null || t.coverId.isEmpty()) && !pic.isEmpty()) {
+                                t.picUrl = pic;
+                                t.coverId = pic;
+                            }
+                            if (t.album == null || t.album.isEmpty()) t.album = al.optString("name", "");
+                            String rl = fmtReleaseMs(al.optLong("publishTime", 0));
+                            if (rl.isEmpty()) {
+                                long alId = al.optLong("id", 0);
+                                if (alId > 0) {
+                                    try {
+                                        JSONObject ab = new JSONObject(ncmGet("/album?id=" + alId + "&timestamp=" + System.currentTimeMillis()));
+                                        JSONObject albumObj = ab.optJSONObject("album");
+                                        if (albumObj != null) rl = fmtReleaseMs(albumObj.optLong("publishTime", 0));
+                                    } catch (Exception ignored) {}
+                                }
+                            }
+                            if (!rl.isEmpty()) t.releaseDate = rl;
+                        }
+                    }
+                    requestCover(t.coverId, null);
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    /** 打开远程音频连接，手动跟随 301/302/307/308 跳转（兼容 http → https）。 */
+    private HttpURLConnection openAudioConnection(String url, int depth) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(30000);
+        c.setInstanceFollowRedirects(false);
+        c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 9) FnTerminal");
+        c.setRequestProperty("Accept", "*/*");
+        int code = c.getResponseCode();
+        if ((code == 301 || code == 302 || code == 303 || code == 307 || code == 308) && depth < 5) {
+            String loc = c.getHeaderField("Location");
+            c.disconnect();
+            if (loc == null || loc.isEmpty()) throw new Exception("HTTP " + code + " 无跳转地址");
+            URL next = new URL(new URL(url), loc);
+            return openAudioConnection(next.toString(), depth + 1);
+        }
+        if (code < 200 || code >= 300) {
+            c.disconnect();
+            throw new Exception("HTTP " + code);
+        }
+        return c;
+    }
+
+    private static String audioExt(String ct) {
+        String t = ct == null ? "" : ct.toLowerCase(Locale.US);
+        if (t.contains("flac")) return ".flac";
+        if (t.contains("mpeg") || t.contains("mp3")) return ".mp3";
+        if (t.contains("mp4") || t.contains("m4a") || t.contains("aac")) return ".m4a";
+        if (t.contains("wav")) return ".wav";
+        if (t.contains("ogg")) return ".ogg";
+        return ".audio";
+    }
+
+    /** 网易云边下边播线程：写入 .part，供本机代理实时读取；完成后校验长度并转正为缓存文件。 */
+    private void runNeteaseCacheTask(final Track t, final String url, final AudioCacheServer.Task task, final int seq) {
+        File dir = new File(ctx.getCacheDir(), "audio_cache");
+        if (!dir.exists()) dir.mkdirs();
+        final String key = cacheKey(t);
+        File tmp = new File(dir, key + ".part");
+        HttpURLConnection c = null;
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            c = openAudioConnection(url, 0);
+            String rawCt = c.getContentType();
+            long len = c.getContentLength();
+            in = c.getInputStream();
+            out = new FileOutputStream(tmp);
+            task.contentType = (rawCt == null || rawCt.isEmpty()) ? "audio/mpeg" : rawCt;
+            task.file = tmp;
+            task.total = len > 0 ? len : -1;
+            synchronized (task) { task.notifyAll(); }
+            byte[] buf = new byte[32768];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                if (task.cancelled) break;
+                out.write(buf, 0, n);
+                total += n;
+                task.downloaded = total;
+            }
+            try { out.close(); } catch (Exception ignored) {}
+            out = null;
+            try { in.close(); } catch (Exception ignored) {}
+            in = null;
+            try { c.disconnect(); } catch (Exception ignored) {}
+            c = null;
+            if (task.cancelled) {
+                task.error = "cancelled";
+                return;
+            }
+            if (len > 0 && total < len) throw new Exception("下载不完整 " + total + "/" + len);
+            File dst = new File(dir, key + audioExt(rawCt));
+            if (dst.exists()) dst.delete();
+            if (dst.getName().endsWith(".part") || dst.equals(tmp)) throw new Exception("缓存后缀异常");
+            if (tmp.renameTo(dst)) {
+                task.file = dst;
+                task.downloaded = dst.length();
+                task.done = true;
+                Log.i("FnPlayer", "netease cached size=" + total + " track=" + t.title);
+                cleanupTrackCache(key);
+                if (seq == loadSeq) prefetchNextTrack(seq);
+            } else {
+                task.error = "缓存文件重命名失败";
+            }
+        } catch (Exception e) {
+            if (!task.cancelled) task.error = String.valueOf(e);
+            Log.i("FnPlayer", "netease cache failed: " + e + " track=" + t.title);
+        } finally {
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            try { if (c != null) c.disconnect(); } catch (Exception ignored) {}
+            synchronized (task) { task.notifyAll(); }
+        }
+    }
+
+    /** 预取下一首网易云歌曲到本地缓存（不占用代理 Task）。 */
+    private File downloadNeteaseTrack(Track t, String url, String protectKey) throws Exception {
+        File dir = new File(ctx.getCacheDir(), "audio_cache");
+        if (!dir.exists()) dir.mkdirs();
+        final String key = cacheKey(t);
+        File existing = findCachedTrack(key);
+        if (existing != null) return existing;
+        File tmp = new File(dir, key + ".part");
+        HttpURLConnection c = null;
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            c = openAudioConnection(url, 0);
+            String rawCt = c.getContentType();
+            long len = c.getContentLength();
+            in = c.getInputStream();
+            out = new FileOutputStream(tmp);
+            byte[] buf = new byte[32768];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                if (total > 450L * 1024 * 1024) break;
+            }
+            if (len > 0 && total < len) throw new Exception("下载不完整 " + total + "/" + len);
+            File dst = new File(dir, key + audioExt(rawCt));
+            if (dst.exists()) dst.delete();
+            if (!tmp.renameTo(dst)) throw new Exception("缓存文件重命名失败");
+            cleanupTrackCache(protectKey);
+            return dst;
+        } finally {
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            try { if (c != null) c.disconnect(); } catch (Exception ignored) {}
+        }
     }
 
     private void playFnosTrack(final Track t, final int seq) {
@@ -1264,7 +1451,7 @@ public class MusicPlayerManager {
             io.execute(new Runnable() {
                 @Override public void run() {
                     try {
-                        final File f = downloadFnosTrack(t);
+                        final File f = downloadFnosTrack(t, cacheKey(t));
                         Log.i("FnPlayer", "transcode cached size=" + f.length() + " track=" + t.title);
                         main.post(new Runnable() {
                             @Override public void run() {
@@ -1345,6 +1532,7 @@ public class MusicPlayerManager {
             int n;
             long total = 0;
             while ((n = in.read(buf)) > 0) {
+                if (task.cancelled) break;
                 out.write(buf, 0, n);
                 total += n;
                 task.downloaded = total;
@@ -1356,6 +1544,11 @@ public class MusicPlayerManager {
             in = null;
             try { c.disconnect(); } catch (Exception ignored) {}
             c = null;
+            if (task.cancelled) {
+                task.error = "cancelled";
+                return;
+            }
+            if (len > 0 && total < len) throw new Exception("下载不完整 " + total + "/" + len);
             File dst = new File(dir, key + ext);
             if (dst.exists()) dst.delete();
             if (tmp.renameTo(dst)) {
@@ -1365,12 +1558,12 @@ public class MusicPlayerManager {
             } else {
                 task.error = "缓存文件重命名失败";
             }
-            cleanupTrackCache();
+            cleanupTrackCache(key);
             Log.i("FnPlayer", "proxy cached size=" + total + " track=" + t.title);
             if (seq == loadSeq) prefetchNextTrack(seq);
         } catch (Exception e) {
-            task.error = String.valueOf(e);
-            Log.i("FnPlayer", "proxy cache failed: " + e);
+            if (!task.cancelled) task.error = String.valueOf(e);
+            Log.i("FnPlayer", "proxy cache failed: " + e + " track=" + t.title);
         } finally {
             try { if (out != null) out.close(); } catch (Exception ignored) {}
             try { if (in != null) in.close(); } catch (Exception ignored) {}
@@ -1386,16 +1579,30 @@ public class MusicPlayerManager {
         int ni = (index + 1) % q.size();
         if (ni == index) return;
         final Track nt = q.get(ni);
-        if (nt == null || "netease".equals(nt.source)) return;
-        if (nt.guid == null || nt.guid.isEmpty()) return;
-        if (findCachedTrack(nt.guid) != null) return;
+        if (nt == null) return;
+        if ("netease".equals(nt.source)) {
+            if (nt.nid <= 0) return;
+        } else {
+            if (nt.guid == null || nt.guid.isEmpty()) return;
+        }
+        if (findCachedTrack(cacheKey(nt)) != null) return;
+        final Track cur = currentTrack();
+        final String protect = cur == null ? null : cacheKey(cur);
         io.execute(new Runnable() {
             @Override public void run() {
                 if (seq != loadSeq) return;
                 try {
-                    downloadFnosTrack(nt);
-                    Log.i("FnPlayer", "prefetched track=" + nt.title);
-                } catch (Exception ignored) {}
+                    if ("netease".equals(nt.source)) {
+                        String u = resolveNeteaseUrl(nt);
+                        downloadNeteaseTrack(nt, u, protect);
+                        Log.i("FnPlayer", "prefetched netease track=" + nt.title);
+                    } else {
+                        downloadFnosTrack(nt, protect);
+                        Log.i("FnPlayer", "prefetched track=" + nt.title);
+                    }
+                } catch (Exception e) {
+                    Log.i("FnPlayer", "prefetch failed: " + e + " track=" + nt.title);
+                }
             }
         });
     }

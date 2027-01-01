@@ -30,6 +30,7 @@ public class AudioCacheServer {
         public volatile boolean done = false;
         public volatile String error = null;
         public volatile File file = null;
+        public volatile boolean cancelled = false;
 
         public Task(String guid) { this.guid = guid; }
     }
@@ -59,7 +60,8 @@ public class AudioCacheServer {
     public int getPort() { return port; }
 
     /** 注册当前任务的 guid；为保证只服务当前曲目，注册时清理旧任务。 */
-    public void putTask(Task task) {
+    public synchronized void putTask(Task task) {
+        for (Task old : tasks.values()) old.cancelled = true;
         tasks.clear();
         tasks.put(task.guid, task);
     }

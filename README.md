@@ -1,27 +1,34 @@
-# X08C · 飞牛终端（FnTerminal）
+# Redmi 小爱触屏音箱 8 · 飞牛终端（FnTerminal）
 
-> 把 8 英寸 X08C 智能屏，改造成飞牛 NAS 的家庭音乐、应用与监控终端。
+> 把 **Redmi 小爱触屏音箱 8**（8 英寸触屏音箱）改造成飞牛 NAS 的家庭音乐、应用与监控终端。
 
-浅蓝 Liquid Glass 设计 · 原生 Canvas 播放器 · 飞牛音乐 × 网易云扫码登录 · 飞牛官方应用中心 · 系统更新 · 闹钟与节假日 · 硬盘健康 · GPU 监控 · 原色 / 深色
+浅蓝 Liquid Glass 设计 · 原生 Canvas 播放器 · 飞牛音乐 × 网易云扫码登录 · 飞牛官方应用中心 · 系统更新 · 闹钟与节假日 · 硬盘健康 · GPU 监控 · 米家快捷控制 · 原色 / 深色
 
 ![首页 · 原色](docs/screenshots/home-light.png)
 
-![版本](https://img.shields.io/badge/version-v2.5.3-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
+![版本](https://img.shields.io/badge/version-v2.5.5-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
 
 ## 项目简介
 
-这是一个为 **X08C 智能屏（8 英寸 · 1280×800 · Android 9 官方系统）** 打造的全屏家庭终端应用，配合飞牛 NAS（fnOS）使用。界面完全由原生 Canvas 与 Android 原生控件绘制，不依赖 WebView，在 1GB 内存的设备上也能流畅运行。
+这是一个为 **Redmi 小爱触屏音箱 8**（8 英寸 · 1280×800 · Android 9 官方系统）打造的全屏家庭终端应用，配合飞牛 NAS（fnOS）使用。界面完全由原生 Canvas 与 Android 原生控件绘制，不依赖 WebView，在 1GB 内存的设备上也能流畅运行。
 
 - 首页：时钟（含秒）、节气/节假日、实时天气（简洁静态太阳图标）、闹钟、正在播放（更大的专辑封面）、NAS 状态（CPU 占用与 CPU 温度成组、内存占用，以及各硬盘温度与健康度）、飞牛系统更新，一屏总览
 - 音乐：内置原生播放器，同时接入飞牛音乐与网易云音乐（支持扫码登录）
 - 市场：按飞牛官方应用中心呈现分类、来源筛选、搜索与一键安装
 - 监控：直连 Glances 展示 CPU / 内存 / 负载 / 温度 / 存储 / 网络，以及 GPU 使用率曲线和 GPU 温度
+- 米家：底部新增「米家」快捷控制页（场景、门锁、台灯、浴霸、扫地机器人、其他设备与最近动态）；门锁打开时，首页右下「飞牛系统」卡自动切换为门锁监控，点「知道了」或约 30 秒后恢复
 - 主题：首页一键切换「原色 / 深色」，整套界面同步换肤并记住选择
+
+## 关于设备名称
+
+本项目面向的硬件官方名称为 **Redmi 小爱触屏音箱 8**（8 英寸触屏版）。代码包名（`com.x08c.fnterminal`）、历史 APK 文件名中的 `x08c` 仅为兼容既有安装与发布记录保留的技术标识，不改变设备官方名称。
 
 ## 功能特性
 
 | 模块 | 能力 |
 |---|---|
+| 米家 | 底部工具栏新增「米家」页（原色 / 深色）：回家 / 离家 / 晚安 / 观影场景；门锁大卡（门外画面、最近事件、实时画面 / 开门记录 / 长按远程开锁、电量 / 门磁 / 自动落锁）；床头台灯（开关 / 亮度 / 色温 / 阅读助眠夜灯）、浴霸（取暖 / 换气 / 吹风 / 照明）、扫地机器人（暂停继续 / 回充 / 电量 / 清扫进度）、其他设备列表与最近动态；数据来自 NAS `home_bridge`（`:3015`），默认演示模式，配置 Home Assistant 后控制真实设备 |
+| 门锁联动 | 米家门锁上报开门后，首页右下「飞牛系统」卡自动切换为门锁监控（与周围卡片同款玻璃底，仅保留橙色锁图标与红色「有人开门」提示）；点「查看回放」跳到米家页，点「知道了」或约 30 秒自动切回飞牛系统卡 |
 | 首页 | 四张玻璃卡片：时钟天气 / 正在播放 / NAS 状态 / 飞牛系统；时钟带秒、日期行显示节气与国内节假日；天气区保留简洁的静态太阳图标与官方天气类型 / 温度 / 最高最低；「闹钟」胶囊打开闹钟管理；正在播放卡使用更大的专辑封面（最大 300px），支持上一首 / 暂停 / 下一首；「原色 / 深色」一键切换 |
 | 天气 | 保留简洁的静态太阳图标样式（不使用动态特效）；显示官方天气类型（晴 / 晴间多云 / 多云 / 阴 / 小雨 / 中雨 / 大雨 / 暴雨 / 阵雨 / 雷阵雨 / 雷阵雨伴有冰雹 / 冻雨 / 小雪 / 中雪 / 大雪 / 阵雪 / 雾 / 轻雾 / 霾 / 雾凇，按中国气象局常用天气现象与能见度/相对湿度判据映射）及最高 / 最低温 |
 | 硬盘健康 | 首页「飞牛 NAS 状态」卡底部显示各硬盘名称、容量、温度与 SMART 健康状态（良好 / 注意 / 异常）；数据来自 NAS 桥接 `/api/disks`（`lsblk` + 只读 `smartctl`）；有硬盘异常时卡片状态优先提示 |
@@ -29,7 +36,7 @@
 | 闹钟 | 支持新增/编辑/删除、时分选择、重复星期（周一～周日 / 每天 / 工作日 / 周末）、标签、开关；到点全屏响铃，可「稍后再响 5 分钟」或关闭；一次性闹钟响后自动关闭，重复闹钟自动排下一次；开机/改时间后自动重排 |
 | 日历 | 内置 2025–2027 国内法定节假日与调休安排，日期行显示「元旦假期」「春节假期」「调休上班」等；二十四节气按公式计算，无节假日时显示节气（如「冬至」） |
 | 音乐播放 | 更大的专辑封面（播放页约 448px，占屏幕约三分之一）、逐行同步歌词、`A- / A+` 歌词字号调节（0.7–1.4×）、进度拖动、随机 / 循环 / 单曲循环 |
-| 播放引擎 | 飞牛音乐走本机缓存代理边下边播 + 后台整首缓存 + 下一首预缓存；连接提前结束自动从断点续播；Hi-Res（>192kHz）自动由 NAS ffmpeg 转成 16bit/48kHz FLAC 后播放 |
+| 播放引擎 | 飞牛音乐与网易云音乐均走本机缓存代理边下边播 + 后台整首缓存 + 下一首预缓存（网易云先解析直链再本地缓存，避免远程流中途断开导致短暂中断）；缓存下载会校验 Content-Length，未下完不会转正；Hi-Res（>192kHz）自动由 NAS ffmpeg 转成 16bit/48kHz FLAC 后播放 |
 | 专辑信息 | 播放页显示专辑名称与发行时间（网易云读取专辑 `publishTime`，飞牛读取专辑 `releaseDate`） |
 | 播放列表 | 曲库右侧一键打开当前队列，当前播放项高亮，点选即播；播放控制按钮在循环模式与曲库按钮之间自动居中 |
 | 曲库 | 每日推荐 / 我创建的歌单 / 飞牛音乐 / 飞牛专辑 / 按歌手；专辑 6 列封面网格，年份正 / 反序；右上角「扫码登录网易云」弹窗（二维码自动轮询、过期刷新、退出登录） |
@@ -56,11 +63,11 @@
 |---|---|---|
 | ![深色首页](docs/screenshots/home-dark.png) | ![深色播放页](docs/screenshots/player-dark.png) | ![深色监控](docs/screenshots/monitor-dark.png) |
 
-> 以上界面截图均为 v2.5.3 实机最新画面；公开仓库中的天气城市与 NAS 主机名已做匿名化示例处理。
+> 界面截图取自 v2.5.3 起的实机画面（后续版本外观未变）；公开仓库中的天气城市与 NAS 主机名已做匿名化示例处理。
 
 ## 宣传海报
 
-仓库自带整套宣传物料（1600px 宽 PNG，v2.5.3 最新界面，位于 [`docs/posters/`](docs/posters/)）：
+仓库附带整套宣传物料（1600px 宽 PNG，基于 v2.5.3 实机界面，位于 [`docs/posters/`](docs/posters/)）：
 
 - 全场景长海报：[`docs/posters/long-poster.png`](docs/posters/long-poster.png)（1600×4400）
 - 8 张分图：`00-overview.png` ～ `07-themes.png`（封面总览、首页、播放、播放列表、曲库、市场、监控、主题）
@@ -71,7 +78,7 @@
 
 ```mermaid
 flowchart LR
-    X08C["X08C 智能屏<br/>Android 9 · 飞牛终端 App v2.5.3"]
+    SPEAKER["Redmi 小爱触屏音箱 8<br/>Android 9 · 飞牛终端 App v2.5.5"]
     MARKET["market_bridge.py<br/>:3014（NAS 上）"]
     TRIM["trim-cli / appcenter-cli<br/>（fnOS 登录会话 + sudo）"]
     FN["飞牛 NAS · fnOS<br/>:5666 Web / 飞牛音乐 API"]
@@ -79,14 +86,14 @@ flowchart LR
     NCM["网易云音乐 API 桥接<br/>Docker :3010"]
     EXT["天气：Open-Meteo"]
 
-    X08C -->|首页 / 系统更新 / 应用中心| MARKET
+    SPEAKER -->|首页 / 系统更新 / 应用中心| MARKET
     MARKET --> TRIM
     TRIM --> FN
-    X08C -->|登录 / 曲库 / 专辑 / 歌手 / 歌词| FN
-    X08C -->|Hi-Res >192kHz 转 16bit/48kHz FLAC| MARKET
-    X08C -->|每日推荐 / 歌单 / 搜索 / 播放地址| NCM
-    X08C -->|监控指标| GL
-    X08C -->|天气| EXT
+    SPEAKER -->|登录 / 曲库 / 专辑 / 歌手 / 歌词| FN
+    SPEAKER -->|Hi-Res >192kHz 转 16bit/48kHz FLAC| MARKET
+    SPEAKER -->|每日推荐 / 歌单 / 搜索 / 播放地址| NCM
+    SPEAKER -->|监控指标| GL
+    SPEAKER -->|天气| EXT
 ```
 
 - **App 完全原生**：`HomeView` / `MusicView` 使用 Canvas 绘制；`MarketView` / `MonitorView` / `MusicLibraryView` 使用原生 Android 控件。
@@ -96,13 +103,13 @@ flowchart LR
 ## 目录结构
 
 ```text
-x08c-fn-terminal/
+redmi-xiaoai-touch-8-fnterminal/
 ├─ app/
 │  ├─ AndroidManifest.xml
 │  ├─ res/                                 # 图标与主题
-│  ├─ src/com/x08c/fnterminal/             # 20 个 Java 源文件（含缓存代理、闹钟、节假日/节气、天气类型、GPU 曲线；WeatherAnim 为保留但未启用的旧动画实现）
+│  ├─ src/com/x08c/fnterminal/             # 25 个 Java 源文件（含缓存代理、闹钟、节假日/节气、天气类型、GPU 曲线、米家页面与控件；WeatherAnim 为保留但未启用的旧动画实现）
 │  ├─ config/fnterm_prefs.example.xml      # 配置示例（不含任何 Cookie）
-│  └─ dist/x08c-fn-terminal-v2.5.3.apk    # 预编译 APK
+│  └─ dist/x08c-fn-terminal-v2.5.5.apk    # 预编译 APK
 ├─ server/
 │  ├─ market_bridge.py                     # 飞牛市场 / 系统更新 / Hi-Res 转码桥接（:3014）
 │  └─ netease/docker-compose.yml           # 网易云 API 桥接（:3010）
@@ -122,10 +129,10 @@ x08c-fn-terminal/
 
 ### 1. 安装 Android 终端
 
-预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.5.3.apk`](app/dist/x08c-fn-terminal-v2.5.3.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
+预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.5.5.apk`](app/dist/x08c-fn-terminal-v2.5.5.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.5.3.apk
+adb install -r app/dist/x08c-fn-terminal-v2.5.5.apk
 
 # 悬浮「返回终端」按钮权限
 adb shell appops set com.x08c.fnterminal SYSTEM_ALERT_WINDOW allow
@@ -186,10 +193,10 @@ App 的持久化配置保存在 `SharedPreferences("fnterm")` 中（键名见 [`
 
 ## 已知限制与说明
 
-- **设备适配**：主要针对 X08C（1280×800、1GB 内存、Android 9 官方系统）调校；其他 Android 9+ 横屏设备需要自行调整布局与分辨率。
-- **不刷机**：项目只使用 X08C 官方 Android 9 系统，不涉及 GSI 刷机或解锁。
+- **设备适配**：主要针对 **Redmi 小爱触屏音箱 8**（8 英寸 · 1280×800、1GB 内存、Android 9 官方系统）调校；其他 Android 9+ 横屏设备需要自行调整布局与分辨率。
+- **不刷机**：项目只使用 Redmi 小爱触屏音箱 8 的官方 Android 9 系统，不涉及 GSI 刷机或解锁。
 - **飞牛商店接口上限**：`trim-cli app store list` 单次最多返回 1000 条（官方总量约 1414 条），分类与来源筛选不受影响；`trim-cli` 接口随 fnOS 版本可能变化。
-- **播放解码上限**：X08C 的 Android 9 MediaPlayer 无法解码 24bit/352.8kHz 等超高采样率 FLAC。本项目对采样率 >192kHz 的曲目自动改走 NAS ffmpeg 转码（输出 16bit/48kHz FLAC），因此首次播放这类曲目需要等待约 8 秒转码（同专辑后续曲目会预转码）；NAS 需安装 `ffmpeg`。
+- **播放解码上限**：Redmi 小爱触屏音箱 8 的 Android 9 MediaPlayer 无法解码 24bit/352.8kHz 等超高采样率 FLAC。本项目对采样率 >192kHz 的曲目自动改走 NAS ffmpeg 转码（输出 16bit/48kHz FLAC），因此首次播放这类曲目需要等待约 8 秒转码（同专辑后续曲目会预转码）；NAS 需安装 `ffmpeg`。
 - **本地缓存**：普通飞牛曲目通过本机 `127.0.0.1` 缓存代理边下边播并整首缓存，最多保留 2 首 / 560MB；Hi-Res 转码文件单独以 `.ds.flac` 缓存。
 - **一键安装**：依赖 NAS 上为运行桥接的用户配置 `appcenter-cli` 的 `sudo -n` 权限；请自行评估安全边界，不要将桥接端口直接暴露到公网。
 - **网易云音乐**：VIP / 版权限制由网易云接口决定；`/song/url/v1` 可能触发风控，本项目使用旧版 `/song/url` 接口并依赖有效 Cookie。
@@ -202,10 +209,10 @@ App 的持久化配置保存在 `SharedPreferences("fnterm")` 中（键名见 [`
 
 ## 开源协议
 
-[MIT](LICENSE) © 2027 X08C FnTerminal contributors
+[MIT](LICENSE) © 2027 FnTerminal contributors
 
 ---
 
 ## English Overview
 
-**X08C FnTerminal** turns an 8-inch X08C smart display (Android 9, 1280×800) into a native home terminal for a Feiniu (fnOS) NAS: a Canvas-based music player for Feiniu Music and NetEase Cloud Music, the official App Center with category/source filters and one-click install, Glances monitoring, system update checks, and a light-blue Liquid Glass design with light/dark themes. A single-file Python bridge on the NAS (`server/market_bridge.py`) exposes the official store and update endpoints. Prebuilt APK, posters, and screenshots are included. MIT licensed.
+**FnTerminal** turns a **Redmi XiaoAi Touch Screen Speaker 8** (8-inch display, Android 9, 1280×800) into a native home terminal for a Feiniu (fnOS) NAS: a Canvas-based music player for Feiniu Music and NetEase Cloud Music, the official App Center with category/source filters and one-click install, Glances monitoring, system update checks, and a light-blue Liquid Glass design with light/dark themes. A single-file Python bridge on the NAS (`server/market_bridge.py`) exposes the official store and update endpoints. Prebuilt APK, posters, and screenshots are included. MIT licensed.

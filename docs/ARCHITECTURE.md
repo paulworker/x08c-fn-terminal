@@ -7,7 +7,7 @@
 | 文件 | 职责 |
 |---|---|
 | `MainActivity.java` | 单 Activity Kiosk：顶部状态条、底部 5 项导航（首页/音乐/市场/监控/设置）、设置对话框、各页面显示与定时器启停、`recreate()` 换肤 |
-| `HomeView.java` | 首页自绘：时钟天气卡（秒、节气/节假日、闹钟按钮、静态太阳图标与官方天气类型）、正在播放卡（专辑封面最大 300px）、NAS 状态卡（CPU 占用 + CPU 温度成组，随后内存占用；各硬盘温度与 SMART 健康度）、飞牛系统卡；「原色/深色」分段切换；1 秒刷新驱动数据轮询 |
+| `HomeView.java` | 首页自绘（含门锁联动：轮询 `home_bridge` 状态，门锁打开时右下「飞牛系统」卡切换为门锁监控，点「知道了」确认或超时恢复）；时钟天气卡（秒、节气/节假日、闹钟按钮、静态太阳图标与官方天气类型）、正在播放卡（专辑封面最大 300px）、NAS 状态卡（CPU 占用 + CPU 温度成组，随后内存占用；各硬盘温度与 SMART 健康度）、飞牛系统卡；「原色/深色」分段切换；1 秒刷新驱动数据轮询 |
 | `WeatherTypes.java` | 天气类型映射：WMO 代码 + 能见度/相对湿度 → 中国气象局常用天气现象中文类型与动画类别 |
 | `WeatherAnim.java` | v2.5.1 的旧版玻璃天气动画实现；v2.5.3 起首页恢复静态太阳图标，不再启用（文件仅作保留） |
 | `MusicView.java` | 全屏自绘播放器：更大的专辑封面（约 448px / 屏幕宽 35%）、动态取色背景、歌词同步滚动、A-/A+ 字号、进度拖动、播放控制、曲库与播放列表按钮、播放列表弹窗 |
@@ -15,6 +15,8 @@
 | `MusicPlayerManager.java` | 播放核心：MediaPlayer 播放、播放队列与模式、封面 / 歌词获取、飞牛音乐 API 与网易云桥接调用（含扫码登录 `/login/qr/*` 轮询）；负责本地缓存调度、下一首预取与 Hi-Res 转码路由 |
 | `AudioCacheServer.java` | 本机 `127.0.0.1` 随机端口音频代理：把下载中的缓存文件按 MediaPlayer 读取进度送出，支持 Range 与 chunked，实现边下边播 |
 | `MarketView.java` | 飞牛市场：系统更新卡、左侧官方分类栏、来源筛选、搜索、应用列表与图标缓存、一键安装轮询、已安装列表 |
+| `MijiaView.java` | 米家快捷控制页（原生控件）：场景、门锁大卡（摄像头画面 / 长按开锁 / 状态）、台灯（亮度滑条 + 预设）、浴霸（4 模式）、扫地机、其他设备与最近动态；轮询 NAS `home_bridge` 状态并下发控制指令 |
+| `MijiaIcon.java` / `MijiaSwitch.java` / `MijiaSlider.java` / `MijiaBar.java` | 米家页自绘控件：线性图标、开关、亮度滑条、进度条 |
 | `MonitorView.java` | 运行监控：Glances 指标（3 秒轮询）、GPU 使用率/温度（来自 NAS 桥接 `/api/gpu`，3 秒轮询并保留 60 点历史）、飞牛系统更新卡（15 秒轮询） |
 | `GpuChartView.java` | 监控页 GPU 使用曲线：自绘 0–100% 折线图，60 个采样点（约 3 分钟），带网格、刻度、时间标注、渐变填充与当前点高亮，适配深浅主题 |
 | `Theme.java` | 全局双主题调色板（原色 / 深色）与持久化（`theme_dark`） |
@@ -77,6 +79,9 @@
 | GET | `/api/health` | 健康检查 |
 | GET | `/api/overview` | 首页用：系统更新状态、已安装数、商店数、可安装数、分类数、最近上架（未安装） |
 | GET | `/api/system` | 当前/最新版本、`hasUpdate`、`stateText` 等 |
+| GET（`:3015`） | `/api/home/state` | 家居状态：`demo` / `connected`、`lock`（`alert` / `lastEventAt` / `cameraTs`）、`devices`（`lamp` / `bath` / `robot` / `extras`）、`events`、`activeScene` |
+| GET（`:3015`） | `/api/home/camera.jpg` | 门锁摄像头画面：演示模式返回 `camera_demo.jpg`；HA 模式代理 `camera_proxy` |
+| POST（`:3015`） | `/api/home/command` | 设备控制：`scene/run`、`lock/ack|unlock`、`lamp/set|preset`、`bath/toggle_mode`、`robot/pause|charge|clean`、`extra/toggle` |
 | GET | `/api/gpu` | iGPU 使用率（0–100%，基于 i915 RC6 空闲驻留时间差）与 GPU 温度（SoC 封装传感器）；无 iGPU / 无 RC6 节点时返回 `usage: null`；无需 root |
 | GET | `/api/disks` | 硬盘温度与健康度：`lsblk -J -d` 获取 `sd*` 硬盘，`sudo -n /usr/local/bin/x08c-disk-health /dev/sdX` 调 `smartctl -j -H -A -i -n standby`；60 秒缓存，`refresh=1` 强制刷新 |
 | POST | `/api/system/check` | 触发 fnOS 检查更新并返回最新状态 |
@@ -86,7 +91,7 @@
 | POST | `/api/install?app=NAME` | 异步安装，返回任务对象 |
 | GET | `/api/install/status?app=NAME` | 查询安装任务：`running` / `done` / `failed` |
 | POST | `/api/store/refresh` | 强制刷新商店缓存 |
-| GET | `/api/audio/transcode-stream?guid=...` | 把 FNOS 音乐流用 ffmpeg 转成 16bit/48kHz FLAC 实时回传（需 `Authorization: <fnos token>` 头），供 X08C 播放 >192kHz 的 Hi-Res 曲目 |
+| GET | `/api/audio/transcode-stream?guid=...` | 把 FNOS 音乐流用 ffmpeg 转成 16bit/48kHz FLAC 实时回传（需 `Authorization: <fnos token>` 头），供 Redmi 小爱触屏音箱 8 播放 >192kHz 的 Hi-Res 曲目 |
 
 ### 2.2 依赖的外部命令
 

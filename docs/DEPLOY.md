@@ -20,7 +20,7 @@ mkdir -p /vol1/1000/docker/x08c-market/bin
 cd /vol1/1000/docker/x08c-market
 
 # 从本仓库复制桥接服务
-cp /path/to/x08c-fn-terminal/server/market_bridge.py ./bridge.py
+cp /path/to/redmi-xiaoai-touch-8-fnterminal/server/market_bridge.py ./bridge.py
 
 # 放入 fnOS 的 trim-cli（本仓库不附带该二进制，需从你的 fnOS 环境获取）
 # 假设已放到 ./bin/trim-cli
@@ -101,7 +101,7 @@ curl "http://127.0.0.1:3014/api/market/meta"
 
 ```ini
 [Unit]
-Description=X08C FnTerminal Market Bridge
+Description=FnTerminal Market Bridge (Redmi XiaoAi Touch Screen Speaker 8)
 After=network-online.target
 Wants=network-online.target
 
@@ -170,6 +170,48 @@ App 使用 Open-Meteo 免费接口，无需 API Key；在设置里填城市名�
 - 温度：优先 `/sys/class/thermal/thermal_zone*/type` 为 `x86_pkg_temp` 的温度，其次 `hwmon*/name=coretemp` 的 `temp1_input`。Intel 核显与 CPU 同封装，没有独立 GPU 温度传感器时显示的是封装温度，界面标注「iGPU · 封装温度与 CPU 共用」。
 - 验证：`curl -s http://127.0.0.1:3014/api/gpu` 应返回 `{"ok": true, "usage": ..., "temp": ...}`。
 - 若桥接用户无法读取上述 sysfs 文件，请检查文件权限（通常为 444，普通用户可读）。
+
+
+### 米家快捷控制与门锁联动（`:3015` 的 `home_bridge.py`）
+
+`server/home_bridge.py` 仅使用 Python 标准库，负责向 Redmi 小爱触屏音箱 8 上的飞牛终端提供米家页面数据与门锁开门事件。默认是**演示模式**：不需要 Home Assistant，页面标题旁会显示「演示模式」。
+
+```bash
+# 在 NAS 上（示例目录，可按需调整）
+mkdir -p /vol1/1000/docker/x08c-home
+cp server/home_bridge.py /vol1/1000/docker/x08c-home/
+cp server/camera_demo.jpg /vol1/1000/docker/x08c-home/camera_demo.jpg
+cd /vol1/1000/docker/x08c-home
+nohup python3 home_bridge.py >> home_bridge.log 2>&1 &
+curl -s http://127.0.0.1:3015/api/home/state | head -c 400
+```
+
+- 手机/终端配置：X08C **设置 → 家居服务地址（`home_url`）** 保持默认 `http://<NAS_IP>:3015` 即可；端口可用环境变量 `HOME_BRIDGE_PORT` 修改。
+- 演示模式：长按米家页门锁卡的「远程开锁」会模拟一次有人开门，首页右下「飞牛系统」卡随即切换为门锁监控；点「知道了」或约 30 秒后恢复。也可用 `curl -X POST http://127.0.0.1:3015/api/home/demo/trigger` 触发。
+- 切换 Home Assistant：在同目录创建 `config.json`（参考下方），把 `enabled` 设为 `true`，填入 HA 长期令牌 `ha_token` 与实体 ID（`lock`、`lock_camera`、`lamp`、`bath_*`、`robot`、`scenes`、`extras`），重启 `home_bridge.py`。标题会变为「米家已连接」。
+- 门锁画面：HA 模式优先代理 `entities.lock_camera` 对应摄像头；没有配置摄像头时回退到 `camera_demo.jpg` 并标注“示意画面/实时画面”由桥接状态决定。
+
+```json
+{
+  "enabled": true,
+  "ha_url": "http://127.0.0.1:8123",
+  "ha_token": "在 Home Assistant 个人资料页创建的长期访问令牌",
+  "entities": {
+    "lock": "lock.front_door",
+    "lock_camera": "camera.front_door",
+    "lamp": "light.bedside_lamp",
+    "bath_heat": "switch.bath_heater_heat",
+    "bath_vent": "switch.bath_heater_vent",
+    "bath_wind": "switch.bath_heater_wind",
+    "bath_light": "switch.bath_heater_light",
+    "robot": "vacuum.robot_vacuum",
+    "scenes": {"home": "scene.home", "away": "scene.away", "sleep": "scene.sleep", "movie": "scene.movie"},
+    "extras": {"ceiling": "light.living_room", "socket": "switch.socket", "curtain": "cover.bedroom_curtain"}
+  }
+}
+```
+
+- 注意：`home_bridge.py` 的 HA 模式按上述实体映射工作；添加米家设备后请把实际 `entity_id` 填入。门锁/摄像头实体需真实存在；远程开锁默认需要长按 2 秒确认。
 
 ### 硬盘温度与健康度（可选，`:3014` 的 `/api/disks`）
 

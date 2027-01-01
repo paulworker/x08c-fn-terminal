@@ -3,6 +3,7 @@ package com.x08c.fnterminal;
 import android.app.Activity;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
@@ -69,6 +70,8 @@ public class HomeView extends View {
     private final RectF rMusicPrev = new RectF();
     private final RectF rMusicPlay = new RectF();
     private final RectF rMusicNext = new RectF();
+    private final RectF rLockAck = new RectF();
+    private final RectF rLockReplay = new RectF();
 
     private volatile double cpuPct = Double.NaN, memPct = Double.NaN, tempC = Double.NaN;
     private volatile boolean fetchingGlances = false;
@@ -97,6 +100,17 @@ public class HomeView extends View {
     private volatile boolean fetchingDisks = false;
     private long lastDisksFetch = 0;
 
+    // 米家 / Home Assistant：门锁开门时右下「飞牛系统」卡切换为门锁监控
+    private volatile boolean lockAlert = false;
+    private volatile boolean lockDemo = true;
+    private volatile String lockTime = "";
+    private volatile String lockEventText = "";
+    private volatile boolean fetchingLock = false;
+    private long lastLockFetch = 0;
+    private volatile Bitmap lockCamBitmap = null;
+    private long lockCamLoadedTs = -1;
+    private volatile String lockCamNote = "示意画面";
+
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
@@ -106,6 +120,7 @@ public class HomeView extends View {
             if (!fetchingMsg && now - lastMsgFetch > 3000) fetchMessages();
             if (!fetchingWeather && now - lastWeatherFetch > 600000) fetchWeather();
             if (!fetchingDisks && now - lastDisksFetch > 60000) fetchDisks();
+            if (!fetchingLock && now - lastLockFetch > 1200) fetchLockState();
             invalidate();
             ui.postDelayed(this, 1000);
         }
@@ -131,6 +146,7 @@ public class HomeView extends View {
         lastMsgFetch = 0;
         lastWeatherFetch = 0;
         lastDisksFetch = 0;
+        lastLockFetch = 0;
         invalidate();
     }
 
@@ -190,6 +206,87 @@ public class HomeView extends View {
         c.disconnect();
         if (code < 200 || code >= 400) throw new Exception("HTTP " + code);
         return new String(bo.toByteArray(), "UTF-8");
+    }
+
+    private String homeBase() {
+        String b = getStr("home_url", "http://192.168.1.10:3015").trim();
+        if (b.isEmpty()) b = "http://192.168.1.10:3015";
+        if (!b.startsWith("http://") && !b.startsWith("https://")) b = "http://" + b;
+        while (b.endsWith("/")) b = b.substring(0, b.length() - 1);
+        return b;
+    }
+
+    private byte[] httpGetBytes(String url, int timeout) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(timeout);
+        c.setReadTimeout(timeout + 1500);
+        int code = c.getResponseCode();
+        if (code < 200 || code >= 400) { c.disconnect(); throw new Exception("HTTP " + code); }
+        InputStream in = c.getInputStream();
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        c.disconnect();
+        return bo.toByteArray();
+    }
+
+    private void fetchLockState() {
+        fetchingLock = true;
+        lastLockFetch = System.currentTimeMillis();
+        io.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    JSONObject st = new JSONObject(httpGet(homeBase() + "/api/home/state", 1800));
+                    JSONObject lock = st.optJSONObject("lock");
+                    if (lock == null) throw new Exception("no lock");
+                    boolean alert = lock.optBoolean("alert", false);
+                    lockDemo = st.optBoolean("demo", true);
+                    lockCamNote = lockDemo ? "示意画面" : "实时画面";
+                    long lat = lock.optLong("lastEventAt", System.currentTimeMillis());
+                    lockTime = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(lat));
+                    lockEventText = lock.optString("lastEventText", "有人从门外开门");
+                    long cts = lock.optLong("cameraTs", 0);
+                    if (alert && (cts != lockCamLoadedTs || lockCamBitmap == null)) {
+                        try {
+                            byte[] data = httpGetBytes(homeBase() + "/api/home/camera.jpg?ts=" + cts, 3000);
+                            Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
+                            if (bmp != null) {
+                                lockCamBitmap = bmp;
+                                lockCamLoadedTs = cts;
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                    boolean changed = (alert != lockAlert);
+                    lockAlert = alert;
+                    if (changed || alert) postInvalidate();
+                } catch (Exception ignored) {
+                    // 家居服务未启动时保持现状，不影响原有飞牛系统卡
+                } finally {
+                    fetchingLock = false;
+                }
+            }
+        });
+    }
+
+    private void dismissLockAlert() {
+        lockAlert = false;
+        postInvalidate();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    HttpURLConnection c = (HttpURLConnection) new URL(homeBase() + "/api/home/lock/ack").openConnection();
+                    c.setConnectTimeout(2000);
+                    c.setReadTimeout(2500);
+                    c.setRequestMethod("POST");
+                    c.setDoOutput(true);
+                    c.getOutputStream().close();
+                    c.getResponseCode();
+                    c.disconnect();
+                } catch (Exception ignored) {}
+            }
+        }, "LockAck").start();
     }
 
     private void fetchGlances() {
@@ -860,8 +957,159 @@ public class HomeView extends View {
         }
     }
 
+    /** 首页右下角：门锁监控卡（与周围卡片同款玻璃底，仅在门锁打开提醒期间替换「飞牛系统」卡）。 */
+    private void drawLockMonitor(Canvas c) {
+        float x = rMsg.left + 20f, right = rMsg.right - 20f, top = rMsg.top;
+        // 门锁小图标
+        RectF ib = new RectF(x, top + 16f, x + 38f, top + 54f);
+        paint.setShader(new LinearGradient(ib.left, ib.top, ib.right, ib.bottom, 0xFFFB923C, 0xFFF97316, Shader.TileMode.CLAMP));
+        paint.setStyle(Paint.Style.FILL);
+        c.drawRoundRect(ib, 13f, 13f, paint);
+        paint.setShader(null);
+        float cx = ib.centerX(), cy = ib.centerY();
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(2.2f);
+        paint.setColor(0xFFFFFFFF);
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        c.drawRoundRect(new RectF(cx - 8f, cy - 3f, cx + 8f, cy + 8.5f), 3f, 3f, paint);
+        c.drawArc(new RectF(cx - 6f, cy - 12f, cx + 6f, cy), 180f, 180f, false, paint);
+        c.drawLine(cx - 6f, cy - 6f, cx - 6f, cy - 3f, paint);
+        c.drawLine(cx + 6f, cy - 6f, cx + 6f, cy - 3f, paint);
+        paint.setStyle(Paint.Style.FILL);
+        c.drawCircle(cx, cy + 3f, 1.8f, paint);
+
+        setText(sp(10.5f), Theme.dark ? 0xFFFDBA74 : 0xFFC2410C, true);
+        tp.setLetterSpacing(0.08f);
+        c.drawText("米家 · 门锁监控", x + 48f, top + 29f, tp);
+        tp.setLetterSpacing(0f);
+        setText(sp(17.5f), Theme.TEXT_PRIMARY, true);
+        c.drawText("入户门已打开", x + 48f, top + 49f, tp);
+
+        // 右上角「米家联动」胶囊
+        setText(sp(11f), Theme.TEXT_SECONDARY, true);
+        String link = "米家联动";
+        float lw = tp.measureText(link);
+        float pw = lw + 34f, ph = 26f, px = right - pw, py = top + 22f;
+        paint.setShader(null);
+        paint.setColor(Theme.dark ? 0x24FFFFFF : 0xA6FFFFFF);
+        c.drawRoundRect(new RectF(px, py, px + pw, py + ph), ph / 2f, ph / 2f, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f);
+        paint.setColor(Theme.CARD_STROKE);
+        c.drawRoundRect(new RectF(px, py, px + pw, py + ph), ph / 2f, ph / 2f, paint);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFFF97316);
+        c.drawCircle(px + 12f, py + ph / 2f, 3.2f, paint);
+        setText(sp(11f), Theme.TEXT_SECONDARY, true);
+        c.drawText(link, px + 20f, py + ph / 2f + sp(4f), tp);
+
+        // 摄像头画面
+        RectF cam = new RectF(x, top + 64f, right, top + 286f);
+        paint.setShader(null);
+        paint.setColor(0xFF0F172A);
+        c.drawRoundRect(cam, 14f, 14f, paint);
+        Path clip = new Path();
+        clip.addRoundRect(cam, 14f, 14f, Path.Direction.CW);
+        c.save();
+        c.clipPath(clip);
+        Bitmap bmp = lockCamBitmap;
+        if (bmp != null) {
+            float bw = bmp.getWidth(), bh = bmp.getHeight();
+            float dstRatio = cam.width() / cam.height(), srcRatio = bw / bh;
+            if (srcRatio > dstRatio) {
+                float sw = bh * dstRatio, sl = (bw - sw) / 2f;
+                c.drawBitmap(bmp, new android.graphics.Rect((int) sl, 0, (int) (sl + sw), (int) bh), cam, paint);
+            } else {
+                float sh = bw / dstRatio, st = (bh - sh) / 2f;
+                c.drawBitmap(bmp, new android.graphics.Rect(0, (int) st, (int) bw, (int) (st + sh)), cam, paint);
+            }
+        } else {
+            setText(sp(12f), 0xB3FFFFFF, false);
+            String wait = "正在获取门外画面…";
+            c.drawText(wait, cam.centerX() - tp.measureText(wait) / 2f, cam.centerY() + sp(4f), tp);
+        }
+        // 上下暗角，保证文字可读
+        paint.setShader(new LinearGradient(0, cam.top, 0, cam.bottom,
+                new int[]{0x66080C16, 0x00080C16, 0x00080C16, 0x99080C16},
+                new float[]{0f, 0.28f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRect(cam, paint);
+        paint.setShader(null);
+
+        // 左上角：有人开门
+        setText(sp(11.5f), 0xFFFFFFFF, true);
+        String openTxt = "有人开门";
+        float ow = tp.measureText(openTxt) + 30f, oh = 25f, ox = cam.left + 10f, oy = cam.top + 10f;
+        paint.setColor(0xEBDC2626);
+        c.drawRoundRect(new RectF(ox, oy, ox + ow, oy + oh), oh / 2f, oh / 2f, paint);
+        paint.setColor(0xFFFFFFFF);
+        c.drawCircle(ox + 12f, oy + oh / 2f, 3f, paint);
+        setText(sp(11.5f), 0xFFFFFFFF, true);
+        c.drawText(openTxt, ox + 20f, oy + oh / 2f + sp(4f), tp);
+
+        // 右上角：时间
+        setText(sp(12f), 0xFFFFFFFF, true);
+        String tstr = lockTime == null || lockTime.isEmpty() ? "--:--" : lockTime;
+        float tw = tp.measureText(tstr) + 20f, th = 24f;
+        float tx = cam.right - 10f - tw, ty = cam.top + 10f;
+        paint.setColor(0x990A0F1C);
+        c.drawRoundRect(new RectF(tx, ty, tx + tw, ty + th), th / 2f, th / 2f, paint);
+        setText(sp(12f), 0xFFFFFFFF, true);
+        c.drawText(tstr, tx + 10f, ty + th / 2f + sp(4.2f), tp);
+
+        // 底部地点 / 画面说明
+        setText(sp(12f), 0xFFFFFFFF, true);
+        c.drawText("入户门 · 玄关", cam.left + 12f, cam.bottom - 11f, tp);
+        setText(sp(10f), 0xB8FFFFFF, false);
+        String note = lockCamNote == null ? "示意画面" : lockCamNote;
+        c.drawText(note, cam.right - 12f - tp.measureText(note), cam.bottom - 11f, tp);
+        c.restore();
+
+        // 底部事件 + 按钮
+        float footTop = top + 296f;
+        float btnH = 32f, ackW = 64f, replayW = 78f, gap = 7f;
+        RectF ack = new RectF(right - ackW, footTop + 1f, right, footTop + 1f + btnH);
+        RectF replay = new RectF(ack.left - gap - replayW, footTop + 1f, ack.left - gap, footTop + 1f + btnH);
+        rLockAck.set(ack.left - 6f, ack.top - 6f, ack.right + 6f, ack.bottom + 6f);
+        rLockReplay.set(replay.left - 6f, replay.top - 6f, replay.right + 6f, replay.bottom + 6f);
+
+        String ev = lockEventText == null || lockEventText.isEmpty() ? "有人从门外开门" : lockEventText;
+        String evLine = tstr + " · " + ev;
+        float maxEvW = replay.left - 8f - x;
+        setText(sp(11.8f), Theme.TEXT_SECONDARY, true);
+        c.drawText(fit(evLine, sp(11.8f), true, maxEvW), x, footTop + 22f, tp);
+
+        // 查看回放（白玻璃）
+        paint.setColor(Theme.dark ? 0x24FFFFFF : 0xA6FFFFFF);
+        c.drawRoundRect(replay, btnH / 2f, btnH / 2f, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1f);
+        paint.setColor(Theme.CARD_STROKE);
+        c.drawRoundRect(replay, btnH / 2f, btnH / 2f, paint);
+        paint.setStyle(Paint.Style.FILL);
+        setText(sp(12.5f), Theme.TEXT_SECONDARY, true);
+        String rpTxt = "查看回放";
+        c.drawText(rpTxt, replay.centerX() - tp.measureText(rpTxt) / 2f, replay.centerY() + sp(4.3f), tp);
+
+        // 知道了（主题蓝）
+        paint.setShader(new LinearGradient(ack.left, ack.top, ack.right, ack.bottom,
+                Theme.dark ? 0xFF6D87FF : 0xFF4F6BF0, Theme.dark ? 0xFF93A9FF : 0xFF7B95FF, Shader.TileMode.CLAMP));
+        c.drawRoundRect(ack, btnH / 2f, btnH / 2f, paint);
+        paint.setShader(null);
+        setText(sp(12.5f), 0xFFFFFFFF, true);
+        String ackTxt = "知道了";
+        c.drawText(ackTxt, ack.centerX() - tp.measureText(ackTxt) / 2f, ack.centerY() + sp(4.3f), tp);
+
+        setText(sp(10.2f), Theme.TEXT_TERTIARY, false);
+        String hint = "门锁打开时自动切换展示 · 点「知道了」返回飞牛系统卡";
+        c.drawText(fit(hint, sp(10.2f), false, right - x), x, top + 350f, tp);
+    }
+
     private void drawMessage(Canvas c) {
         drawCard(c, rMsg, Theme.CARD_FILL, Theme.CARD_STROKE);
+        if (lockAlert) {
+            drawLockMonitor(c);
+            return;
+        }
         float pad = 20f;
         setText(sp(11), Theme.TEXT_TERTIARY, true);
         tp.setLetterSpacing(0.06f);
@@ -946,6 +1194,17 @@ public class HomeView extends View {
     public boolean onTouchEvent(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             float x = e.getX(), y = e.getY();
+            if (lockAlert) {
+                if (rLockAck.contains(x, y)) {
+                    dismissLockAlert();
+                    return true;
+                }
+                if (rLockReplay.contains(x, y)) {
+                    if (listener != null) listener.openTab(2);
+                    return true;
+                }
+                if (rMsg.contains(x, y)) return true;
+            }
             if (rAlarm.contains(x, y)) {
                 if (getContext() instanceof Activity) {
                     AlarmUI.showListDialog((Activity) getContext(), null);
@@ -962,9 +1221,9 @@ public class HomeView extends View {
             } else if (rNow.contains(x, y)) {
                 if (listener != null) listener.openTab(1);
             } else if (rNas.contains(x, y)) {
-                if (listener != null) listener.openTab(3);
+                if (listener != null) listener.openTab(4);
             } else if (rMsg.contains(x, y)) {
-                if (listener != null) listener.openTab(2);
+                if (listener != null) listener.openTab(3);
             }
             return true;
         }
