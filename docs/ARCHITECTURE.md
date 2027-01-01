@@ -10,7 +10,8 @@
 | `HomeView.java` | 首页自绘：时钟天气卡、正在播放卡、NAS 状态卡、飞牛系统卡；「原色/深色」分段切换；点击卡片进入对应页面 |
 | `MusicView.java` | 全屏自绘播放器：大封面、动态取色背景、歌词同步滚动、A-/A+ 字号、进度拖动、播放控制、曲库与播放列表按钮、播放列表弹窗 |
 | `MusicLibraryView.java` | 原生控件曲库：搜索、每日推荐 / 我的歌单 / 飞牛音乐 / 飞牛专辑 / 按歌手、专辑 6 列网格与年份排序、歌曲列表与播放按钮 |
-| `MusicPlayerManager.java` | 播放核心：MediaPlayer 流播放、MediaSession、播放队列与模式、封面 / 歌词获取、飞牛音乐 API 与网易云桥接调用 |
+| `MusicPlayerManager.java` | 播放核心：MediaPlayer 播放、播放队列与模式、封面 / 歌词获取、飞牛音乐 API 与网易云桥接调用；负责本地缓存调度、下一首预取与 Hi-Res 转码路由 |
+| `AudioCacheServer.java` | 本机 `127.0.0.1` 随机端口音频代理：把下载中的缓存文件按 MediaPlayer 读取进度送出，支持 Range 与 chunked，实现边下边播 |
 | `MarketView.java` | 飞牛市场：系统更新卡、左侧官方分类栏、来源筛选、搜索、应用列表与图标缓存、一键安装轮询、已安装列表 |
 | `MonitorView.java` | 运行监控：Glances 指标（5 秒轮询）与飞牛系统更新卡（20 秒轮询） |
 | `Theme.java` | 全局双主题调色板（原色 / 深色）与持久化（`theme_dark`） |
@@ -37,6 +38,7 @@
 - 飞牛音乐：`<music_url>/music/api/v1/`（登录凭证在请求时提交，token 持久化在 App 私有存储）
 - 网易云：`<ncm_url>` 代理（`/search`、`/recommend/songs`、`/user/playlist`、`/playlist/track/all`、`/song/url`、`/song/detail`、`/album`、`/lyric`）
 - 播放地址：优先无损/320k/192k 依次尝试 `/song/url?id=&br=...&cookie=...`
+- 飞牛音乐播放：先查本地缓存（`audio_cache`）；未命中则通过 `AudioCacheServer` 边下边播并整首缓存；采样率 >192kHz 的 Hi-Res 曲目走 NAS 桥接 `/api/audio/transcode-stream` 转成 16bit/48kHz FLAC 后缓存为 `.ds.flac`；当前曲目播放时预取下一首
 - 歌词：飞牛歌曲先取自带歌词，空则用「歌名+歌手」在网易云搜索取匹配 LRC；按时间轴二分/遍历定位当前句
 - 封面：飞牛 `coverId` 通过音乐服务器获取；网易云搜索缺 `picUrl` 时播放前用 `/song/detail` 补全
 
@@ -68,6 +70,7 @@
 | POST | `/api/install?app=NAME` | 异步安装，返回任务对象 |
 | GET | `/api/install/status?app=NAME` | 查询安装任务：`running` / `done` / `failed` |
 | POST | `/api/store/refresh` | 强制刷新商店缓存 |
+| GET | `/api/audio/transcode-stream?guid=...` | 把 FNOS 音乐流用 ffmpeg 转成 16bit/48kHz FLAC 实时回传（需 `Authorization: <fnos token>` 头），供 X08C 播放 >192kHz 的 Hi-Res 曲目 |
 
 ### 2.2 依赖的外部命令
 
@@ -78,6 +81,7 @@
 | `trim-cli app list` | 已安装应用 | — |
 | `trim-cli raw appcgi.updatemgr.v1.status.get` / `check` | 系统更新 | 需登录会话 |
 | `sudo -n appcenter-cli install <app>` | 一键安装 | 通过 sudoers 精确授权 |
+| `ffmpeg` | Hi-Res 曲目转码 | 系统安装的 `ffmpeg`（默认 `/usr/bin/ffmpeg`，可用环境变量 `FFMPEG` 覆盖） |
 
 ## 三、界面层次与交互约定
 

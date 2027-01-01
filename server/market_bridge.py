@@ -32,6 +32,9 @@ PORT = int(os.environ.get("FNOS_PORT", "5666"))
 BRIDGE_PORT = int(os.environ.get("BRIDGE_PORT", "3014"))
 BIND_ADDR = os.environ.get("BIND_ADDR", "0.0.0.0")
 CURRENT_VERSION_FILE = os.environ.get("FNOS_VERSION_FILE", "/usr/trim/etc/version")
+# 本机访问 fnOS 音乐流；Hi-Res 曲目转码用到
+FNOS_LOCAL_URL = os.environ.get("FNOS_LOCAL_URL", "http://127.0.0.1:5666").rstrip("/")
+FFMPEG = os.environ.get("FFMPEG", "/usr/bin/ffmpeg")
 
 _lock = threading.Lock()
 _store_cache = {"ts": 0, "items": []}
@@ -213,6 +216,50 @@ def start_install(app_name):
     threading.Thread(target=work, daemon=True).start()
 
 
+def proxy_transcode_flac(handler, guid, auth):
+    """把 FNOS 音乐流用 ffmpeg 实时转成 16bit/48k FLAC 并流式回传，供 X08C 播放 352.8kHz 等 Hi-Res 曲目。"""
+    if not auth:
+        handler._send({"ok": False, "error": "missing authorization"}, 401)
+        return
+    src = FNOS_LOCAL_URL + "/music/api/v1/track/stream?guid=" + urllib.parse.quote(guid)
+    cmd = [FFMPEG, "-hide_banner", "-loglevel", "error",
+           "-headers", "Authorization: " + auth + "\r\n",
+           "-i", src, "-vn", "-map_metadata", "-1",
+           "-c:a", "flac", "-sample_fmt", "s16", "-ar", "48000", "-ac", "2",
+           "-compression_level", "1", "-f", "flac", "pipe:1"]
+    try:
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        handler._send({"ok": False, "error": "ffmpeg start failed: " + str(e)[:100]}, 500)
+        return
+    try:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "audio/flac")
+        handler.send_header("Cache-Control", "no-store")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        while True:
+            chunk = proc.stdout.read(65536)
+            if not chunk:
+                break
+            try:
+                handler.wfile.write(chunk)
+                handler.wfile.flush()
+            except Exception:
+                break
+    except Exception:
+        pass
+    finally:
+        try:
+            proc.stdout.close()
+        except Exception:
+            pass
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "X08CMarketBridge/1.0"
 
@@ -235,6 +282,13 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         q = urllib.parse.parse_qs(u.query)
         try:
+            if u.path == "/api/audio/transcode-stream":
+                guid = q.get("guid", [""])[0]
+                if not re.match(r"^[0-9A-Za-z_-]{8,64}$", guid or ""):
+                    self._send({"ok": False, "error": "bad guid"}, 400)
+                    return
+                proxy_transcode_flac(self, guid, self.headers.get("Authorization", ""))
+                return
             if u.path == "/api/health":
                 self._send({"ok": True, "time": int(time.time() * 1000)})
             elif u.path == "/api/overview":

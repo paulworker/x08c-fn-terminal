@@ -6,7 +6,7 @@
 
 ![首页 · 原色](docs/screenshots/home-light.png)
 
-![版本](https://img.shields.io/badge/version-v2.3.3-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
+![版本](https://img.shields.io/badge/version-v2.4.4-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
 
 ## 项目简介
 
@@ -24,8 +24,9 @@
 |---|---|
 | 首页 | 四张玻璃卡片：时钟天气 / 正在播放 / NAS 状态 / 飞牛系统；正在播放卡支持上一首 / 暂停 / 下一首；「原色 / 深色」一键切换 |
 | 音乐播放 | 大封面、逐行同步歌词、`A- / A+` 歌词字号调节（0.7–1.4×）、进度拖动、随机 / 循环 / 单曲循环 |
+| 播放引擎 | 飞牛音乐走本机缓存代理边下边播 + 后台整首缓存 + 下一首预缓存；连接提前结束自动从断点续播；Hi-Res（>192kHz）自动由 NAS ffmpeg 转成 16bit/48kHz FLAC 后播放 |
 | 专辑信息 | 播放页显示专辑名称与发行时间（网易云读取专辑 `publishTime`，飞牛读取专辑 `releaseDate`） |
-| 播放列表 | 曲库右侧一键打开当前队列，当前播放项高亮，点选即播 |
+| 播放列表 | 曲库右侧一键打开当前队列，当前播放项高亮，点选即播；播放控制按钮在循环模式与曲库按钮之间自动居中 |
 | 曲库 | 每日推荐 / 我创建的歌单 / 飞牛音乐 / 飞牛专辑 / 按歌手；专辑 6 列封面网格，年份正 / 反序 |
 | 飞牛市场 | 左侧 10 个官方分类 + 已安装；来源筛选（全部 / 飞牛官方 / 社区 / 开源）；搜索、刷新、一键安装；顶部系统更新检查 |
 | 运行监控 | CPU / 内存 / 负载 / 温度 / 存储 / 网络 / 主机信息，5 秒刷新；底部「飞牛系统更新」卡 |
@@ -63,7 +64,7 @@
 
 ```mermaid
 flowchart LR
-    X08C["X08C 智能屏<br/>Android 9 · 飞牛终端 App v2.3.3"]
+    X08C["X08C 智能屏<br/>Android 9 · 飞牛终端 App v2.4.4"]
     MARKET["market_bridge.py<br/>:3014（NAS 上）"]
     TRIM["trim-cli / appcenter-cli<br/>（fnOS 登录会话 + sudo）"]
     FN["飞牛 NAS · fnOS<br/>:5666 Web / 飞牛音乐 API"]
@@ -75,6 +76,7 @@ flowchart LR
     MARKET --> TRIM
     TRIM --> FN
     X08C -->|登录 / 曲库 / 专辑 / 歌手 / 歌词| FN
+    X08C -->|Hi-Res >192kHz 转 16bit/48kHz FLAC| MARKET
     X08C -->|每日推荐 / 歌单 / 搜索 / 播放地址| NCM
     X08C -->|监控指标| GL
     X08C -->|天气| EXT
@@ -91,11 +93,11 @@ x08c-fn-terminal/
 ├─ app/
 │  ├─ AndroidManifest.xml
 │  ├─ res/                                 # 图标与主题
-│  ├─ src/com/x08c/fnterminal/             # 10 个 Java 源文件
+│  ├─ src/com/x08c/fnterminal/             # 11 个 Java 源文件（含本地缓存代理 AudioCacheServer）
 │  ├─ config/fnterm_prefs.example.xml      # 配置示例（不含任何 Cookie）
-│  └─ dist/x08c-fn-terminal-v2.3.3.apk    # 预编译 APK
+│  └─ dist/x08c-fn-terminal-v2.4.4.apk    # 预编译 APK
 ├─ server/
-│  ├─ market_bridge.py                     # 飞牛市场 / 系统更新桥接（:3014）
+│  ├─ market_bridge.py                     # 飞牛市场 / 系统更新 / Hi-Res 转码桥接（:3014）
 │  └─ netease/docker-compose.yml           # 网易云 API 桥接（:3010）
 ├─ scripts/build_apk.sh                    # 无 Gradle 构建脚本
 ├─ docs/
@@ -113,10 +115,10 @@ x08c-fn-terminal/
 
 ### 1. 安装 Android 终端
 
-预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.3.3.apk`](app/dist/x08c-fn-terminal-v2.3.3.apk)（约 109 KB，Android 9 / API 28，横屏 1280×800）。
+预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.4.4.apk`](app/dist/x08c-fn-terminal-v2.4.4.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.3.3.apk
+adb install -r app/dist/x08c-fn-terminal-v2.4.4.apk
 
 # 悬浮「返回终端」按钮权限
 adb shell appops set com.x08c.fnterminal SYSTEM_ALERT_WINDOW allow
@@ -179,6 +181,8 @@ App 的持久化配置保存在 `SharedPreferences("fnterm")` 中（键名见 [`
 - **设备适配**：主要针对 X08C（1280×800、1GB 内存、Android 9 官方系统）调校；其他 Android 9+ 横屏设备需要自行调整布局与分辨率。
 - **不刷机**：项目只使用 X08C 官方 Android 9 系统，不涉及 GSI 刷机或解锁。
 - **飞牛商店接口上限**：`trim-cli app store list` 单次最多返回 1000 条（官方总量约 1414 条），分类与来源筛选不受影响；`trim-cli` 接口随 fnOS 版本可能变化。
+- **播放解码上限**：X08C 的 Android 9 MediaPlayer 无法解码 24bit/352.8kHz 等超高采样率 FLAC。本项目对采样率 >192kHz 的曲目自动改走 NAS ffmpeg 转码（输出 16bit/48kHz FLAC），因此首次播放这类曲目需要等待约 8 秒转码（同专辑后续曲目会预转码）；NAS 需安装 `ffmpeg`。
+- **本地缓存**：普通飞牛曲目通过本机 `127.0.0.1` 缓存代理边下边播并整首缓存，最多保留 2 首 / 560MB；Hi-Res 转码文件单独以 `.ds.flac` 缓存。
 - **一键安装**：依赖 NAS 上为运行桥接的用户配置 `appcenter-cli` 的 `sudo -n` 权限；请自行评估安全边界，不要将桥接端口直接暴露到公网。
 - **网易云音乐**：VIP / 版权限制由网易云接口决定；`/song/url/v1` 可能触发风控，本项目使用旧版 `/song/url` 接口并依赖有效 Cookie。
 - **系统更新状态**：`latest != current || pendingCount > 0` 判断为有更新，实际语义以 fnOS 版本为准。

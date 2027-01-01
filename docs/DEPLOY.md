@@ -9,7 +9,7 @@
 1. 用 `trim-cli` 的已保存登录会话查询飞牛应用中心（分类、商店列表、已安装应用、系统更新状态）；
 2. 用 `sudo -n appcenter-cli install <应用名>` 执行一键安装。
 
-它只依赖 Python 3 标准库，单文件即可运行。
+它只依赖 Python 3 标准库，单文件即可运行；Hi-Res（>192kHz）曲目转码需要 NAS 上安装 `ffmpeg`（默认路径 `/usr/bin/ffmpeg`）。
 
 ### 1.1 准备文件
 
@@ -92,6 +92,8 @@ curl "http://127.0.0.1:3014/api/market/meta"
 | `BRIDGE_PORT` | `3014` | 桥接监听端口 |
 | `BIND_ADDR` | `0.0.0.0` | 监听地址；只允许本机访问时可设为 `127.0.0.1` |
 | `FNOS_VERSION_FILE` | `/usr/trim/etc/version` | 当前系统版本文件 |
+| `FNOS_LOCAL_URL` | `http://127.0.0.1:5666` | NAS 本机访问 fnOS 音乐流（Hi-Res 转码使用） |
+| `FFMPEG` | `/usr/bin/ffmpeg` | ffmpeg 可执行文件路径（Hi-Res 转码使用） |
 
 ### 1.6 可选的 systemd 服务
 

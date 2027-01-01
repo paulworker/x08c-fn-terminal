@@ -408,27 +408,31 @@ public class MusicView extends View {
 
         // 控制按钮
         float cy = H * 0.885f;
-        float centerX = rx + maxW * 0.48f;
         float playR = H * 0.072f;
         float skipR = playR * 0.74f;
         float gap = playR * 1.95f;
 
+        // 曲库 / 播放列表按钮组：整体靠右对齐
+        float plX = right - sp(48);
+        float libX = plX - sp(48) - sp(8) - sp(42);
+        float libLeft = libX - sp(42);
+
+        // 模式按钮（左）：固定在右栏左边缘，文字左缘与进度条左缘对齐
+        setText(sp(12), Theme.NAV_TEXT, false);
+        String modeTxt = pm.modeName();
+        float mw = tp.measureText(modeTxt);
+        float modeX = rx + sp(50);
+        rMode.set(modeX - sp(50), cy - sp(26), modeX + sp(50), cy + sp(26));
+        float modeRight = modeX + mw / 2f;
+        c.drawText(modeTxt, modeX - mw / 2, cy + sp(4), tp);
+
+        // 上一首 / 播放 / 下一首：在“列表循环”右缘与“曲库”左缘之间视觉居中
+        float centerX = (modeRight + libLeft) / 2f;
         rPlay.set(centerX - playR * 1.35f, cy - playR * 1.35f, centerX + playR * 1.35f, cy + playR * 1.35f);
         rPrev.set(centerX - gap - skipR * 1.4f, cy - skipR * 1.4f, centerX - gap + skipR * 1.4f, cy + skipR * 1.4f);
         rNext.set(centerX + gap - skipR * 1.4f, cy - skipR * 1.4f, centerX + gap + skipR * 1.4f, cy + skipR * 1.4f);
 
-        // 模式按钮（左）
-        float modeX = centerX - gap - skipR - sp(92);
-        rMode.set(modeX - sp(50), cy - sp(26), modeX + sp(50), cy + sp(26));
-        setText(sp(12), Theme.NAV_TEXT, false);
-        String modeTxt = pm.modeName();
-        float mw = tp.measureText(modeTxt);
-        float mcx = (rMode.left + rMode.right) / 2;
-        c.drawText(modeTxt, mcx - mw / 2, cy + sp(4), tp);
-
-        // 曲库按钮（右）
-        float libX = centerX + gap + skipR + sp(36);
-        rLibrary.set(libX - sp(46), cy - sp(23), libX + sp(46), cy + sp(23));
+        rLibrary.set(libX - sp(42), cy - sp(23), libX + sp(42), cy + sp(23));
         paint.setColor(Theme.SOFT_FILL);
         c.drawRoundRect(rLibrary, sp(20), sp(20), paint);
         setText(sp(13), Theme.TEXT_PRIMARY, true);
@@ -436,9 +440,8 @@ public class MusicView extends View {
         float lw = tp.measureText(libTxt);
         c.drawText(libTxt, libX - lw / 2, cy + sp(5), tp);
 
-        // 播放列表按钮（曲库右侧）
-        float plX = libX + sp(108);
-        rPlaylist.set(plX - sp(52), cy - sp(23), plX + sp(52), cy + sp(23));
+        // 播放列表按钮（曲库右侧，最右对齐）
+        rPlaylist.set(plX - sp(48), cy - sp(23), plX + sp(48), cy + sp(23));
         paint.setColor(Theme.SOFT_FILL);
         c.drawRoundRect(rPlaylist, sp(20), sp(20), paint);
         paint.setStyle(Paint.Style.STROKE);

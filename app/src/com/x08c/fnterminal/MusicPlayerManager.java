@@ -14,12 +14,15 @@ import android.media.session.PlaybackState;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 import android.util.LruCache;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
@@ -51,6 +54,9 @@ public class MusicPlayerManager {
         public long durationMs = 0;
         public boolean isFavorite = false;
         public String source = "fnos";   // fnos | netease
+        public int sampleRate = 0;
+        public int bitDepth = 0;
+        public String codec = "";
         public long nid = 0;             // 网易云歌曲 id
         public String picUrl = "";       // 网易云封面地址
 
@@ -154,6 +160,10 @@ public class MusicPlayerManager {
     public volatile int index = -1;
     public volatile int durationMs = 0;
     public volatile int mode = MODE_LOOP_ALL;
+    private int completionRetries = 0;
+    private int resumePosMs = 0;
+    private int loadSeq = 0;
+    private AudioCacheServer cacheServer;
     private volatile List<LyricLine> lyrics = Collections.emptyList();
     private String token = "";
     private boolean pausedByFocus = false;
@@ -821,6 +831,12 @@ public class MusicPlayerManager {
         t.title = o.optString("title", "未知歌曲");
         t.coverId = o.optString("coverId", "");
         t.durationMs = o.optLong("duration", 0);
+        JSONObject sp = o.optJSONObject("audioSpec");
+        if (sp != null) {
+            t.sampleRate = sp.optInt("sampleRate", 0);
+            t.bitDepth = sp.optInt("bitDepth", 0);
+            t.codec = sp.optString("codec", "");
+        }
         JSONObject al = o.optJSONObject("album");
         if (al != null) {
             t.album = al.optString("name", "");
@@ -848,6 +864,11 @@ public class MusicPlayerManager {
 
     // ------------------------------------------------------------------ playback
 
+    private String currentTitle() {
+        Track t = currentTrack();
+        return t == null ? "" : t.title;
+    }
+
     public Track currentTrack() {
         List<Track> q = queue;
         int i = index;
@@ -870,6 +891,7 @@ public class MusicPlayerManager {
         // 先同步更新队列与当前索引，避免调用方立刻读取 currentTrack() 时还是旧值
         queue = new ArrayList<Track>(q);
         index = idx;
+        resetResumeState();
         main.post(new Runnable() {
             @Override
             public void run() {
@@ -885,6 +907,7 @@ public class MusicPlayerManager {
         mode = playMode % 4;
         queue = new ArrayList<Track>(q);
         index = start;
+        resetResumeState();
         main.post(new Runnable() {
             @Override
             public void run() {
@@ -911,9 +934,15 @@ public class MusicPlayerManager {
         updateSession();
     }
 
+    private void resetResumeState() {
+        completionRetries = 0;
+        resumePosMs = 0;
+    }
+
     private void playCurrent() {
         final Track t = currentTrack();
         if (t == null) return;
+        final int seq = ++loadSeq;
         MediaPlayer old = mp;
         mp = null;
         if (old != null) {
@@ -990,7 +1019,274 @@ public class MusicPlayerManager {
             });
             return;
         }
-        startStream(api() + "track/stream?guid=" + enc(t.guid), true);
+        playFnosTrack(t, seq);
+    }
+
+    // ------------------------- 本地缓存播放（飞牛音乐） -------------------------
+    // X08C 的网络流播放到后半段会被服务端提前断开；整首下载到本地缓存再播放可彻底消除中途卡顿，
+    // 同时在当前歌曲播放时提前缓存下一首，切歌基本无需等待。
+
+    private File findCachedTrack(String guid) {
+        File dir = new File(ctx.getCacheDir(), "audio_cache");
+        File[] fs = dir.listFiles();
+        if (fs == null) return null;
+        for (File f : fs) {
+            if (f.getName().startsWith(guid + ".") && !f.getName().endsWith(".part") && f.length() > 50000) return f;
+        }
+        return null;
+    }
+
+    private void cleanupTrackCache() {
+        File dir = new File(ctx.getCacheDir(), "audio_cache");
+        File[] fs = dir.listFiles();
+        if (fs == null) return;
+        java.util.Arrays.sort(fs, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); }
+        });
+        long MAX_TOTAL = 560L * 1024 * 1024; // Hi-Res FLAC 单首可达 200MB+，控制缓存总占用
+        long total = 0;
+        for (int i = 0; i < fs.length; i++) {
+            File f = fs[i];
+            total += f.length();
+            // 保留最新 2 首，且总大小不超过上限；更旧的直接删除
+            if (i >= 2 || total > MAX_TOTAL) {
+                total -= f.length();
+                try { f.delete(); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private File downloadFnosTrack(Track t) throws Exception {
+        File dir = new File(ctx.getCacheDir(), "audio_cache");
+        if (!dir.exists()) dir.mkdirs();
+        final String key = cacheKey(t);
+        File existing = findCachedTrack(key);
+        if (existing != null) return existing;
+        HttpURLConnection c = (HttpURLConnection) new URL(fnosStreamUrl(t)).openConnection();
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(40000);
+        if (token != null && !token.isEmpty()) c.setRequestProperty("Authorization", token);
+        int code = c.getResponseCode();
+        if (code < 200 || code >= 300) { c.disconnect(); throw new Exception("HTTP " + code); }
+        String ct = c.getContentType() == null ? "" : c.getContentType().toLowerCase(Locale.US);
+        String ext = ".audio";
+        if (ct.contains("flac")) ext = ".flac";
+        else if (ct.contains("mpeg") || ct.contains("mp3")) ext = ".mp3";
+        else if (ct.contains("mp4") || ct.contains("m4a") || ct.contains("aac")) ext = ".m4a";
+        else if (ct.contains("wav")) ext = ".wav";
+        else if (ct.contains("ogg")) ext = ".ogg";
+        File tmp = new File(dir, key + ".part");
+        InputStream in = c.getInputStream();
+        FileOutputStream out = new FileOutputStream(tmp);
+        byte[] buf = new byte[16384];
+        int n;
+        long total = 0;
+        try {
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                if (total > 450L * 1024 * 1024) break;
+            }
+        } finally {
+            try { out.close(); } catch (Exception ignored) {}
+            try { in.close(); } catch (Exception ignored) {}
+            c.disconnect();
+        }
+        File dst = new File(dir, key + ext);
+        if (dst.exists()) dst.delete();
+        if (!tmp.renameTo(dst)) {
+            try { tmp.delete(); } catch (Exception ignored) {}
+            throw new Exception("缓存文件重命名失败");
+        }
+        cleanupTrackCache();
+        return dst;
+    }
+
+    /** 352.8kHz 等超出 X08C 硬解能力的 Hi-Res FLAC，走 NAS 桥接实时转码成 16bit/48k FLAC。 */
+    private boolean needsDownsample(Track t) {
+        return t != null && !"netease".equals(t.source) && t.sampleRate > 192000;
+    }
+
+    private String fnosStreamUrl(Track t) {
+        if (needsDownsample(t)) {
+            String mb = prefs.getString("market_url", "http://192.168.1.10:3014").trim();
+            if (mb.isEmpty()) mb = "http://192.168.1.10:3014";
+            while (mb.endsWith("/")) mb = mb.substring(0, mb.length() - 1);
+            if (!mb.startsWith("http://") && !mb.startsWith("https://")) mb = "http://" + mb;
+            return mb + "/api/audio/transcode-stream?guid=" + enc(t.guid);
+        }
+        return api() + "track/stream?guid=" + enc(t.guid);
+    }
+
+    private AudioCacheServer ensureCacheServer() {
+        if (cacheServer != null) return cacheServer;
+        try {
+            AudioCacheServer srv = new AudioCacheServer(ctx);
+            srv.start();
+            cacheServer = srv;
+            return srv;
+        } catch (Exception e) {
+            Log.i("FnPlayer", "local cache server start failed: " + e);
+            return null;
+        }
+    }
+
+    private String cacheKey(Track t) {
+        return needsDownsample(t) ? t.guid + ".ds" : t.guid;
+    }
+
+    private void playFnosTrack(final Track t, final int seq) {
+        final File hit = findCachedTrack(cacheKey(t));
+        if (hit != null) {
+            Log.i("FnPlayer", "cache hit size=" + hit.length() + " track=" + t.title);
+            startStream(hit.getAbsolutePath(), false);
+            prefetchNextTrack(seq);
+            return;
+        }
+        if (needsDownsample(t)) {
+            // Hi-Res（>192kHz）：X08C 无法硬解，先让 NAS 转码成 16bit/48k FLAC 并落到本地缓存，再本地播放
+            preparing = true;
+            playing = false;
+            status = "Hi-Res 音质转换中…";
+            updateSession();
+            Log.i("FnPlayer", "transcode start track=" + t.title + " rate=" + t.sampleRate);
+            io.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        final File f = downloadFnosTrack(t);
+                        Log.i("FnPlayer", "transcode cached size=" + f.length() + " track=" + t.title);
+                        main.post(new Runnable() {
+                            @Override public void run() {
+                                if (seq != loadSeq) return;
+                                Track cur = currentTrack();
+                                if (cur == null || !cur.guid.equals(t.guid)) return;
+                                status = "";
+                                startStream(f.getAbsolutePath(), false);
+                                prefetchNextTrack(seq);
+                            }
+                        });
+                    } catch (final Exception e) {
+                        Log.i("FnPlayer", "transcode failed: " + e);
+                        main.post(new Runnable() {
+                            @Override public void run() {
+                                if (seq != loadSeq) return;
+                                Track cur = currentTrack();
+                                if (cur == null || !cur.guid.equals(t.guid)) return;
+                                preparing = false;
+                                playing = false;
+                                status = "Hi-Res 转码失败：" + friendly(e);
+                                updateSession();
+                            }
+                        });
+                    }
+                }
+            });
+            return;
+        }
+        final AudioCacheServer srv = ensureCacheServer();
+        if (srv == null) {
+            // 无法启动本地代理时退回在线流（带提前结束续播保护）
+            startStream(api() + "track/stream?guid=" + enc(t.guid), true);
+            return;
+        }
+        final AudioCacheServer.Task task = new AudioCacheServer.Task(t.guid);
+        srv.putTask(task);
+        Log.i("FnPlayer", "proxy play track=" + t.title + " rate=" + t.sampleRate + " downsample=" + needsDownsample(t));
+        // 先把 MediaPlayer 指向本机代理（会等下载线程拿到响应头后立刻开播），同时后台下载整首到缓存
+        startStream("http://127.0.0.1:" + srv.getPort() + "/audio?guid=" + enc(t.guid), false);
+        io.execute(new Runnable() {
+            @Override public void run() { runCacheTask(t, task, seq); }
+        });
+    }
+
+    /** 边下边播的下载线程：写入 .part 文件并实时更新 task.downloaded，服务给本地代理读取。 */
+    private void runCacheTask(Track t, AudioCacheServer.Task task, int seq) {
+        File dir = new File(ctx.getCacheDir(), "audio_cache");
+        if (!dir.exists()) dir.mkdirs();
+        final String key = cacheKey(t);
+        File tmp = new File(dir, key + ".part");
+        HttpURLConnection c = null;
+        InputStream in = null;
+        FileOutputStream out = null;
+        try {
+            c = (HttpURLConnection) new URL(fnosStreamUrl(t)).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(40000);
+            if (token != null && !token.isEmpty()) c.setRequestProperty("Authorization", token);
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+            String rawCt = c.getContentType();
+            String ct = rawCt == null ? "" : rawCt.toLowerCase(Locale.US);
+            String ext = ".audio";
+            if (ct.contains("flac")) ext = ".flac";
+            else if (ct.contains("mpeg") || ct.contains("mp3")) ext = ".mp3";
+            else if (ct.contains("mp4") || ct.contains("m4a") || ct.contains("aac")) ext = ".m4a";
+            else if (ct.contains("wav")) ext = ".wav";
+            else if (ct.contains("ogg")) ext = ".ogg";
+            long len = c.getContentLength();
+            in = c.getInputStream();
+            out = new FileOutputStream(tmp);
+            task.contentType = (rawCt == null || rawCt.isEmpty()) ? "audio/flac" : rawCt;
+            task.file = tmp;
+            task.total = len > 0 ? len : -1;
+            synchronized (task) { task.notifyAll(); }
+            byte[] buf = new byte[32768];
+            int n;
+            long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+                total += n;
+                task.downloaded = total;
+                if (total > 450L * 1024 * 1024) break;
+            }
+            try { out.close(); } catch (Exception ignored) {}
+            out = null;
+            try { in.close(); } catch (Exception ignored) {}
+            in = null;
+            try { c.disconnect(); } catch (Exception ignored) {}
+            c = null;
+            File dst = new File(dir, key + ext);
+            if (dst.exists()) dst.delete();
+            if (tmp.renameTo(dst)) {
+                task.file = dst;
+                task.downloaded = dst.length();
+                task.done = true;
+            } else {
+                task.error = "缓存文件重命名失败";
+            }
+            cleanupTrackCache();
+            Log.i("FnPlayer", "proxy cached size=" + total + " track=" + t.title);
+            if (seq == loadSeq) prefetchNextTrack(seq);
+        } catch (Exception e) {
+            task.error = String.valueOf(e);
+            Log.i("FnPlayer", "proxy cache failed: " + e);
+        } finally {
+            try { if (out != null) out.close(); } catch (Exception ignored) {}
+            try { if (in != null) in.close(); } catch (Exception ignored) {}
+            try { if (c != null) c.disconnect(); } catch (Exception ignored) {}
+            synchronized (task) { task.notifyAll(); }
+        }
+    }
+
+    private void prefetchNextTrack(final int seq) {
+        if (mode == MODE_SHUFFLE || mode == MODE_SINGLE) return;
+        final List<Track> q = queue;
+        if (q == null || q.size() <= 1) return;
+        int ni = (index + 1) % q.size();
+        if (ni == index) return;
+        final Track nt = q.get(ni);
+        if (nt == null || "netease".equals(nt.source)) return;
+        if (nt.guid == null || nt.guid.isEmpty()) return;
+        if (findCachedTrack(nt.guid) != null) return;
+        io.execute(new Runnable() {
+            @Override public void run() {
+                if (seq != loadSeq) return;
+                try {
+                    downloadFnosTrack(nt);
+                    Log.i("FnPlayer", "prefetched track=" + nt.title);
+                } catch (Exception ignored) {}
+            }
+        });
     }
 
     private void startStream(String url, boolean authHeader) {
@@ -1011,10 +1307,40 @@ public class MusicPlayerManager {
                 public void onPrepared(MediaPlayer mediaPlayer) {
                     if (mediaPlayer != mp) return;
                     preparing = false;
+                    int d = 0;
                     try {
-                        int d = mediaPlayer.getDuration();
+                        d = mediaPlayer.getDuration();
                         if (d > 0) durationMs = d;
                     } catch (Exception ignored) {}
+                    final int resume = resumePosMs;
+                    resumePosMs = 0;
+                    status = "";
+                    Log.i("FnPlayer", "prepared dur=" + d + " resume=" + resume + " track=" + currentTitle());
+                    if (resume > 1000 && d > 0 && resume < d - 1500) {
+                        try {
+                            final MediaPlayer fp = mediaPlayer;
+                            fp.setOnSeekCompleteListener(new MediaPlayer.OnSeekCompleteListener() {
+                                @Override public void onSeekComplete(MediaPlayer mp2) {
+                                    if (fp != mp) return;
+                                    try {
+                                        fp.start();
+                                        requestFocus();
+                                        playing = true;
+                                        preparing = false;
+                                        status = "";
+                                        updateSession();
+                                        Log.i("FnPlayer", "resumed from pos=" + fp.getCurrentPosition());
+                                    } catch (Exception ignored) {}
+                                }
+                            });
+                            preparing = true;
+                            playing = false;
+                            status = "继续播放…";
+                            fp.seekTo(resume);
+                            updateSession();
+                            return;
+                        } catch (Exception ignored) {}
+                    }
                     playing = true;
                     mediaPlayer.start();
                     requestFocus();
@@ -1025,12 +1351,27 @@ public class MusicPlayerManager {
                 @Override
                 public void onCompletion(MediaPlayer mediaPlayer) {
                     if (mediaPlayer != mp) return;
+                    int pos = 0, dur = 0;
+                    try { pos = mediaPlayer.getCurrentPosition(); dur = mediaPlayer.getDuration(); } catch (Exception ignored) {}
+                    Log.i("FnPlayer", "completion pos=" + pos + " dur=" + dur + " retries=" + completionRetries + " track=" + currentTitle());
+                    // 保护：网络流被服务端提前断开时，MediaPlayer 会直接回调 onCompletion。
+                    // 不能对同一个已经 EOF 的播放器 seekTo（会立即再次 complete），
+                    // 而是重新建立播放器并从断电位置续播。
+                    if (dur > 15000 && pos > 500 && pos < dur - 6000 && completionRetries < 5) {
+                        completionRetries++;
+                        resumePosMs = pos;
+                        Log.i("FnPlayer", "premature end -> reconnect at pos=" + pos + " retry=" + completionRetries);
+                        playCurrent();
+                        return;
+                    }
+                    completionRetries = 0;
                     onTrackCompleted();
                 }
             });
             p.setOnErrorListener(new MediaPlayer.OnErrorListener() {
                 @Override
                 public boolean onError(MediaPlayer mediaPlayer, int what, int extra) {
+                    Log.i("FnPlayer", "error what=" + what + " extra=" + extra + " track=" + currentTitle());
                     if (mediaPlayer == mp) {
                         preparing = false;
                         playing = false;
@@ -1136,6 +1477,8 @@ public class MusicPlayerManager {
             public void run() {
                 List<Track> q = queue;
                 if (q == null || q.isEmpty()) return;
+                Log.i("FnPlayer", "next auto=" + auto + " index=" + index + " track=" + currentTitle());
+                resetResumeState();
                 if (auto && mode == MODE_SINGLE) {
                     try {
                         if (mp != null) mp.seekTo(0);
@@ -1164,6 +1507,7 @@ public class MusicPlayerManager {
             public void run() {
                 List<Track> q = queue;
                 if (q == null || q.isEmpty()) return;
+                resetResumeState();
                 if (positionMs() > 3000) {
                     try {
                         if (mp != null) mp.seekTo(0);

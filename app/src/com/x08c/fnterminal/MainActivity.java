@@ -464,7 +464,7 @@ public class MainActivity extends Activity implements HomeView.Listener, MusicVi
         box.addView(rg);
 
         TextView tip = new TextView(this);
-        tip.setText("提示：修改音乐服务器地址后需要在「音乐」页重新登录音乐账号；曲库与播放列表入口在音乐播放页右下方。");
+        tip.setText("提示：修改音乐服务器地址后需要在「音乐」页重新登录音乐账号；曲库入口在音乐播放页右下角。");
         tip.setTextColor(Theme.TEXT_TERTIARY);
         tip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         tip.setPadding(0, dp(12), 0, dp(4));

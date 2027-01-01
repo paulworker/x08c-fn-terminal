@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/app"
 WORK="${BUILD_DIR:-$ROOT/.build}"
-OUT="${1:-$ROOT/app/dist/x08c-fn-terminal-v2.3.3.apk}"
+OUT="${1:-$ROOT/app/dist/x08c-fn-terminal-v2.4.4.apk}"
 
 : "${ANDROID_SDK_ROOT:?请设置 ANDROID_SDK_ROOT 指向 Android SDK 目录}"
 : "${JAVA_HOME:?请设置 JAVA_HOME 指向 JDK 17 目录}"

@@ -771,6 +771,23 @@ public class HomeView extends View {
         }
     }
 
+    private static String appShort(String app) {
+        String a = app == null ? "" : app.toLowerCase(Locale.US);
+        if (a.contains("wechat") || a.contains("weixin") || a.contains("微信")) return "微信";
+        if (a.contains("qq")) return "QQ";
+        if (a.contains("ykz") || a.contains("渝快政") || a.contains("gov")) return "渝快政";
+        if (a.contains("ding")) return "钉钉";
+        return app == null || app.isEmpty() ? "消息" : app;
+    }
+
+    private static int appColor(String app) {
+        String a = app == null ? "" : app.toLowerCase(Locale.US);
+        if (a.contains("wechat") || a.contains("weixin") || a.contains("微信")) return 0xFF22C55E;
+        if (a.contains("qq")) return 0xFF38BDF8;
+        if (a.contains("ykz") || a.contains("渝快政") || a.contains("gov")) return 0xFFE11D48;
+        if (a.contains("ding")) return 0xFF3B82F6;
+        return Theme.TEXT_TERTIARY;
+    }
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
