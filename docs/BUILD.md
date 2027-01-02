@@ -1,3 +1,5 @@
+> 说明：编译/安装前请先把 X08C 刷到官方 2.10.61 测试版（Android 9），见 [FLASHING.md](FLASHING.md)。
+
 # 从源码构建 APK
 
 本项目不使用 Gradle，直接通过 Android SDK 命令行工具构建（与实机验证时的流程一致）。

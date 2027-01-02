@@ -1,6 +1,8 @@
 # Redmi 小爱触屏音箱 8 · 飞牛终端（FnTerminal）
 
 > 把 **Redmi 小爱触屏音箱 8**（8 英寸触屏音箱）改造成飞牛 NAS 的家庭音乐、应用与监控终端。
+>
+> **动手前必看：需要先刷机！** 原厂零售系统默认不能自由安装第三方 APK，本项目实际先通过 BROM 刷入 **小米官方 2.10.61 测试版（Android 9）**，再安装终端 APK。完整傻瓜教程（含备份、解锁、刷写、救砖）见 **[docs/FLASHING.md](docs/FLASHING.md)**；本项目**不刷 LineageOS/GSI**。
 
 浅蓝 Liquid Glass 设计 · 原生 Canvas 播放器 · 飞牛音乐 × 网易云扫码登录 · 飞牛官方应用中心 · 系统更新 · 闹钟与节假日 · 硬盘健康 · GPU 监控 · 米家快捷控制 · 原色 / 深色
 
@@ -10,7 +12,7 @@
 
 ## 项目简介
 
-这是一个为 **Redmi 小爱触屏音箱 8**（8 英寸 · 1280×800 · Android 9 官方系统）打造的全屏家庭终端应用，配合飞牛 NAS（fnOS）使用。界面完全由原生 Canvas 与 Android 原生控件绘制，不依赖 WebView，在 1GB 内存的设备上也能流畅运行。
+这是一个为 **Redmi 小爱触屏音箱 8**（8 英寸 · 1280×800 · Android 9 官方 2.10.61 测试版系统）打造的全屏家庭终端应用，配合飞牛 NAS（fnOS）使用。界面完全由原生 Canvas 与 Android 原生控件绘制，不依赖 WebView，在 1GB 内存的设备上也能流畅运行。
 
 - 首页：时钟（含秒）、节气/节假日、实时天气（简洁静态太阳图标）、闹钟、正在播放（更大的专辑封面）、NAS 状态（CPU 占用与 CPU 温度成组、内存占用，以及各硬盘温度与健康度）、飞牛系统更新，一屏总览
 - 音乐：内置原生播放器，同时接入飞牛音乐与网易云音乐（支持扫码登录）
@@ -22,6 +24,20 @@
 ## 关于设备名称
 
 本项目面向的硬件官方名称为 **Redmi 小爱触屏音箱 8**（8 英寸触屏版）。代码包名（`com.x08c.fnterminal`）、历史 APK 文件名中的 `x08c` 仅为兼容既有安装与发布记录保留的技术标识，不改变设备官方名称。
+
+## 刷机与安装前提（必须）
+
+本项目**不是免刷机项目**。Redmi 小爱触屏音箱 8（X08C）原厂系统默认不允许自由安装第三方 APK，需要先完成刷机：
+
+1. 准备 Micro-USB 数据线、Windows 电脑、mtkclient、UsbDk、官方 2.10.61 测试版固件 `payload_2.10.61_5373b.bin` 与 payload_dumper。
+2. 撬开底部脚垫，按住【屏幕开关键 + 右侧音量+】进入 BROM，**先完整备份关键分区并复制到其他磁盘**。
+3. 执行 `seccfg unlock` 解锁 Bootloader（会清数据）。
+4. 用 mtkclient 将官方 2.10.61 测试版的 `boot / system / vendor / dtbo / tee / lk` 写入 A/B 两个槽位（不写 preloader / nvram / userdata）。
+5. 刷完开机进入测试版系统，打开 USB 调试，安装本项目的 APK 并设为默认桌面。
+
+> 本项目实际使用的是 **路线 B：官方 2.10.61 测试版 + Android 9**，**不使用 LineageOS 18.1 GSI**。
+> 详细到每一步按什么键、每条命令、如何备份/救砖的教程：[`docs/FLASHING.md`](docs/FLASHING.md)。
+> 风险提示：刷机有变砖风险；`nvram / proinfo / seccfg` 备份只留本地，不要外传；不要刷 X08A/X08E 的镜像。
 
 ## 功能特性
 
@@ -121,6 +137,7 @@ redmi-xiaoai-touch-8-fnterminal/
 │  └─ netease/docker-compose.yml           # 网易云 API 桥接（:3010）
 ├─ scripts/build_apk.sh                    # 无 Gradle 构建脚本
 ├─ docs/
+│  ├─ FLASHING.md                          # 傻瓜刷机教程（BROM 备份 / 解锁 / 刷 2.10.61 测试版）
 │  ├─ DEPLOY.md                            # NAS 服务部署说明
 │  ├─ BUILD.md                             # 从源码编译 APK
 │  ├─ ARCHITECTURE.md                      # 模块与接口说明
@@ -132,6 +149,10 @@ redmi-xiaoai-touch-8-fnterminal/
 ```
 
 ## 快速开始
+
+### 0. 先刷机（必须）
+
+按 [`docs/FLASHING.md`](docs/FLASHING.md) 把 X08C 刷到官方 **2.10.61 测试版（Android 9）**，并确认 `adb devices` 能识别设备。
 
 ### 1. 安装 Android 终端
 
@@ -199,8 +220,8 @@ App 的持久化配置保存在 `SharedPreferences("fnterm")` 中（键名见 [`
 
 ## 已知限制与说明
 
-- **设备适配**：主要针对 **Redmi 小爱触屏音箱 8**（8 英寸 · 1280×800、1GB 内存、Android 9 官方系统）调校；其他 Android 9+ 横屏设备需要自行调整布局与分辨率。
-- **不刷机**：项目只使用 Redmi 小爱触屏音箱 8 的官方 Android 9 系统，不涉及 GSI 刷机或解锁。
+- **设备适配**：主要针对 **Redmi 小爱触屏音箱 8**（8 英寸 · 1280×800、1GB 内存、Android 9 官方 2.10.61 测试版）调校；其他 Android 9+ 横屏设备需要自行调整布局与分辨率。
+- **必须先刷官方 2.10.61 测试版**：原厂零售系统默认不允许自由安装第三方 APK；需要通过 BROM（mtkclient）备份、解锁并写入官方 2.10.61 测试版（A/B 双槽），详见 [`docs/FLASHING.md`](docs/FLASHING.md)。本项目**不使用 LineageOS 18.1 GSI**。
 - **飞牛商店接口上限**：`trim-cli app store list` 单次最多返回 1000 条（官方总量约 1414 条），分类与来源筛选不受影响；`trim-cli` 接口随 fnOS 版本可能变化。
 - **播放解码上限**：Redmi 小爱触屏音箱 8 的 Android 9 MediaPlayer 无法解码 24bit/352.8kHz 等超高采样率 FLAC。本项目对采样率 >192kHz 的曲目自动改走 NAS ffmpeg 转码（输出 16bit/48kHz FLAC），因此首次播放这类曲目需要等待约 8 秒转码（同专辑后续曲目会预转码）；NAS 需安装 `ffmpeg`。
 - **本地缓存**：普通飞牛曲目通过本机 `127.0.0.1` 缓存代理边下边播并整首缓存，最多保留 2 首 / 560MB；Hi-Res 转码文件单独以 `.ds.flac` 缓存。
@@ -221,4 +242,4 @@ App 的持久化配置保存在 `SharedPreferences("fnterm")` 中（键名见 [`
 
 ## English Overview
 
-**FnTerminal** turns a **Redmi XiaoAi Touch Screen Speaker 8** (8-inch display, Android 9, 1280×800) into a native home terminal for a Feiniu (fnOS) NAS: a Canvas-based music player for Feiniu Music and NetEase Cloud Music, the official App Center with category/source filters and one-click install, Glances monitoring, system update checks, and a light-blue Liquid Glass design with light/dark themes. A single-file Python bridge on the NAS (`server/market_bridge.py`) exposes the official store and update endpoints. Prebuilt APK, posters, and screenshots are included. MIT licensed.
+**FnTerminal** turns a **Redmi XiaoAi Touch Screen Speaker 8** (X08C, 8-inch display, 1280×800, Android 9) into a native home terminal for a Feiniu (fnOS) NAS. **Flashing is required first:** follow [docs/FLASHING.md](docs/FLASHING.md) to flash Xiaomi's official 2.10.61 test build via BROM/mtkclient (this project does not use a LineageOS GSI). It provides: a Canvas-based music player for Feiniu Music and NetEase Cloud Music, the official App Center with category/source filters and one-click install, Glances monitoring, system update checks, and a light-blue Liquid Glass design with light/dark themes. A single-file Python bridge on the NAS (`server/market_bridge.py`) exposes the official store and update endpoints. Prebuilt APK, posters, and screenshots are included. MIT licensed.
