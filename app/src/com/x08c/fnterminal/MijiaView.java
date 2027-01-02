@@ -63,7 +63,8 @@ public class MijiaView extends LinearLayout {
     private TextView robotPill, robotState, robotSub, robotBatt, btnRobotPause, btnRobotCharge;
     private MijiaBar robotBar;
     private final List<ExtraRow> extraRows = new ArrayList<ExtraRow>();
-    private TextView eventsText;
+    private TextView eventsText, extraSub, extraMore;
+    private LinearLayout extraList;
 
     private static class ExtraRow {
         String id;
@@ -753,15 +754,18 @@ public class MijiaView extends LinearLayout {
         htlp.leftMargin = dp(10);
         ht.addView(tv("其他设备", Theme.TEXT_PRIMARY, 16, true));
         TextView sub = tv("客厅 / 卧室 · 3 台", muteColor(), 10.8f, false);
+        extraSub = sub;
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = dp(2);
         ht.addView(sub, slp);
         head.addView(ht, htlp);
         TextView more = tv("全部 ›", Theme.ACCENT, 11.5f, true);
+        extraMore = more;
         head.addView(more);
         c.addView(head);
 
         LinearLayout list = new LinearLayout(ctx);
+        extraList = list;
         list.setOrientation(VERTICAL);
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         llp.topMargin = dp(6);
@@ -864,7 +868,8 @@ public class MijiaView extends LinearLayout {
             statusPill.setText("未连接");
             stylePill(statusPill, "red");
         }
-        camNote.setText(demo ? "示意画面" : "实时画面");
+        boolean camLive = st.has("cameraLive") ? st.optBoolean("cameraLive", false) : !demo;
+        camNote.setText(camLive ? "实时画面" : "示意画面");
 
         // 门锁
         JSONObject lock = st.optJSONObject("lock");
@@ -956,6 +961,10 @@ public class MijiaView extends LinearLayout {
                 robotBar.setFraction(robot.optInt("areaDone", 0) / (float) total);
             }
             JSONArray extras = devs.optJSONArray("extras");
+            int exCount = extras == null ? 0 : extras.length();
+            if (extraSub != null) extraSub.setText(exCount == 0 ? "当前无可控设备" : ("客厅 / 卧室 · " + exCount + " 台"));
+            if (extraList != null) extraList.setVisibility(exCount == 0 ? GONE : VISIBLE);
+            if (extraMore != null) extraMore.setVisibility(exCount == 0 ? GONE : VISIBLE);
             if (extras != null) {
                 for (int i = 0; i < extraRows.size(); i++) {
                     ExtraRow er = extraRows.get(i);

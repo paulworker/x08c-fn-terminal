@@ -243,7 +243,8 @@ public class HomeView extends View {
                     if (lock == null) throw new Exception("no lock");
                     boolean alert = lock.optBoolean("alert", false);
                     lockDemo = st.optBoolean("demo", true);
-                    lockCamNote = lockDemo ? "示意画面" : "实时画面";
+                    boolean lockCamLive = st.has("cameraLive") ? st.optBoolean("cameraLive", false) : !lockDemo;
+                    lockCamNote = lockCamLive ? "实时画面" : "示意画面";
                     long lat = lock.optLong("lastEventAt", System.currentTimeMillis());
                     lockTime = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(lat));
                     lockEventText = lock.optString("lastEventText", "有人从门外开门");

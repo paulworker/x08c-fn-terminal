@@ -6,7 +6,7 @@
 
 ![首页 · 原色](docs/screenshots/home-light.png)
 
-![版本](https://img.shields.io/badge/version-v2.5.5-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
+![版本](https://img.shields.io/badge/version-v2.5.6-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
 
 ## 项目简介
 
@@ -16,7 +16,7 @@
 - 音乐：内置原生播放器，同时接入飞牛音乐与网易云音乐（支持扫码登录）
 - 市场：按飞牛官方应用中心呈现分类、来源筛选、搜索与一键安装
 - 监控：直连 Glances 展示 CPU / 内存 / 负载 / 温度 / 存储 / 网络，以及 GPU 使用率曲线和 GPU 温度
-- 米家：底部新增「米家」快捷控制页（场景、门锁、台灯、浴霸、扫地机器人、其他设备与最近动态）；门锁打开时，首页右下「飞牛系统」卡自动切换为门锁监控，点「知道了」或约 30 秒后恢复
+- 米家：底部「米家」快捷控制页（场景、门锁、台灯、浴霸、扫地机器人、其他设备与最近动态），默认演示模式，配置 `home_bridge.py` 的 `config.json` 后可切换为 Home Assistant 真实模式（台灯、浴霸、扫地机真实控制；门锁通过门状态实体触发首页提醒，无 camera 实体时如实标注「示意画面」）
 - 主题：首页一键切换「原色 / 深色」，整套界面同步换肤并记住选择
 
 ## 关于设备名称
@@ -63,7 +63,11 @@
 |---|---|---|
 | ![深色首页](docs/screenshots/home-dark.png) | ![深色播放页](docs/screenshots/player-dark.png) | ![深色监控](docs/screenshots/monitor-dark.png) |
 
-> 界面截图取自 v2.5.3 起的实机画面（后续版本外观未变）；公开仓库中的天气城市与 NAS 主机名已做匿名化示例处理。
+| 米家 · 真实模式（Home Assistant） |
+|---|
+| ![米家真实模式](docs/screenshots/mijia.png) |
+
+> 首页 / 音乐 / 市场 / 监控截图取自 v2.5.3 实机画面（后续版本外观未变），米家截图为 v2.5.6 真实 HA 模式；公开仓库中的天气城市、NAS 主机名与家居数据均为示例或已做匿名化处理。
 
 ## 宣传海报
 
@@ -78,7 +82,7 @@
 
 ```mermaid
 flowchart LR
-    SPEAKER["Redmi 小爱触屏音箱 8<br/>Android 9 · 飞牛终端 App v2.5.5"]
+    SPEAKER["Redmi 小爱触屏音箱 8<br/>Android 9 · 飞牛终端 App v2.5.6"]
     MARKET["market_bridge.py<br/>:3014（NAS 上）"]
     TRIM["trim-cli / appcenter-cli<br/>（fnOS 登录会话 + sudo）"]
     FN["飞牛 NAS · fnOS<br/>:5666 Web / 飞牛音乐 API"]
@@ -109,7 +113,7 @@ redmi-xiaoai-touch-8-fnterminal/
 │  ├─ res/                                 # 图标与主题
 │  ├─ src/com/x08c/fnterminal/             # 25 个 Java 源文件（含缓存代理、闹钟、节假日/节气、天气类型、GPU 曲线、米家页面与控件；WeatherAnim 为保留但未启用的旧动画实现）
 │  ├─ config/fnterm_prefs.example.xml      # 配置示例（不含任何 Cookie）
-│  └─ dist/x08c-fn-terminal-v2.5.5.apk    # 预编译 APK
+│  └─ dist/x08c-fn-terminal-v2.5.6.apk    # 预编译 APK
 ├─ server/
 │  ├─ market_bridge.py                     # 飞牛市场 / 系统更新 / Hi-Res 转码桥接（:3014）
 │  └─ netease/docker-compose.yml           # 网易云 API 桥接（:3010）
@@ -129,10 +133,10 @@ redmi-xiaoai-touch-8-fnterminal/
 
 ### 1. 安装 Android 终端
 
-预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.5.5.apk`](app/dist/x08c-fn-terminal-v2.5.5.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
+预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.5.6.apk`](app/dist/x08c-fn-terminal-v2.5.6.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.5.5.apk
+adb install -r app/dist/x08c-fn-terminal-v2.5.6.apk
 
 # 悬浮「返回终端」按钮权限
 adb shell appops set com.x08c.fnterminal SYSTEM_ALERT_WINDOW allow
