@@ -24,7 +24,7 @@ export KEY_ALIAS='your-key-alias'
 export KEY_PASS='your-key-password'
 
 bash scripts/build_apk.sh
-# 输出：app/dist/x08c-fn-terminal-v2.5.6.apk
+# 输出：app/dist/x08c-fn-terminal-v2.5.7.apk
 ```
 
 ## 手动构建步骤
@@ -62,11 +62,11 @@ cp "$WORK/dexout/classes.dex" "$WORK/classes.dex"
 "$JAVA_HOME/bin/java" -jar "$BT/lib/apksigner.jar" sign \
   --ks "$KEYSTORE" --ks-pass "pass:$KS_PASS" \
   --key-pass "pass:$KEY_PASS" --ks-key-alias "$KEY_ALIAS" \
-  --out app/dist/x08c-fn-terminal-v2.5.6.apk "$WORK/aligned.apk"
+  --out app/dist/x08c-fn-terminal-v2.5.7.apk "$WORK/aligned.apk"
 
 # 5. 校验签名
 "$JAVA_HOME/bin/java" -jar "$BT/lib/apksigner.jar" verify --print-certs \
-  app/dist/x08c-fn-terminal-v2.5.6.apk
+  app/dist/x08c-fn-terminal-v2.5.7.apk
 ```
 
 ## 签名密钥说明
@@ -90,7 +90,7 @@ keytool -genkeypair -v -keystore my-release.keystore -alias mykey \
 ## 调试
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.5.6.apk
+adb install -r app/dist/x08c-fn-terminal-v2.5.7.apk
 adb shell am start -n com.x08c.fnterminal/.MainActivity
 adb logcat -s AndroidRuntime | tail -n 50
 ```

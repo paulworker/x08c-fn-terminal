@@ -48,6 +48,7 @@ public class MijiaView extends LinearLayout {
     private volatile boolean running = false;
     private volatile Bitmap camBitmap = null;
     private long lastCamTs = -1;
+    private long lastCamAt = 0;
 
     private TextView statusPill;
     private ImageView lockCam;
@@ -1095,13 +1096,17 @@ public class MijiaView extends LinearLayout {
                         });
                         JSONObject lock = st.optJSONObject("lock");
                         long cts = lock == null ? 0 : lock.optLong("cameraTs", 0);
-                        if (cts != lastCamTs || camBitmap == null) {
+                        boolean camLive = st.optBoolean("cameraLive", false);
+                        long camNow = System.currentTimeMillis();
+                        if (cts != lastCamTs || camBitmap == null || (camLive && camNow - lastCamAt >= 700)) {
                             try {
-                                byte[] data = httpGetBytes(homeBase() + "/api/home/camera.jpg?ts=" + cts, 4500);
+                                int camTimeout = (camLive && camBitmap != null && cts == lastCamTs) ? 3500 : 9000;
+                                byte[] data = httpGetBytes(homeBase() + "/api/home/camera.jpg?ts=" + cts + "&t=" + camNow, camTimeout);
                                 final Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
                                 if (bmp != null) {
                                     camBitmap = bmp;
                                     lastCamTs = cts;
+                                    lastCamAt = System.currentTimeMillis();
                                     ui.post(new Runnable() {
                                         @Override public void run() {
                                             if (lockCam != null) lockCam.setImageBitmap(bmp);

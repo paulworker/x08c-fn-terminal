@@ -16,8 +16,10 @@ X08C 米家 / Home Assistant 家居桥接服务（仅标准库）
 import json
 import os
 import shutil
+import subprocess
 import sys
 import threading
+import select
 import time
 import urllib.request
 import urllib.error
@@ -159,6 +161,80 @@ def _ha_req(cfg, method, path, body=None, raw=False, timeout=4):
 
 
 HA_LOCK_STATE = {"_state": None}
+CAMERA_LIVE = {"ok_until": 0}
+LIVE_PUMP = {"proc": None, "thread": None, "jpeg": None, "jpeg_at": 0, "last_req": 0, "lock": threading.Lock()}
+LIVE_RTSP = "rtsp://127.0.0.1:8554/lock"
+
+
+def _live_pump_loop():
+    """按需启动 ffmpeg：把 go2rtc 的门锁实时 H.265 流解码成 ~3fps JPEG，空闲 20 秒自动停止。"""
+    proc = None
+    try:
+        cmd = ["/usr/bin/ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp",
+               "-fflags", "nobuffer", "-flags", "low_delay", "-i", LIVE_RTSP,
+               "-vf", "fps=3,scale=640:-2", "-q:v", "4", "-f", "image2pipe", "-vcodec", "mjpeg", "-"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+        LIVE_PUMP["proc"] = proc
+        buf = bytearray()
+        fd = proc.stdout.fileno()
+        while True:
+            if now_ms() - LIVE_PUMP["last_req"] > 20000:
+                break
+            r, _, _ = select.select([fd], [], [], 1.0)
+            if not r:
+                if proc.poll() is not None:
+                    break
+                continue
+            try:
+                chunk = os.read(fd, 65536)
+            except Exception:
+                break
+            if not chunk:
+                break
+            buf.extend(chunk)
+            while True:
+                a = buf.find(b"\xff\xd8")
+                if a < 0:
+                    if len(buf) > 2:
+                        del buf[:-1]
+                    break
+                b = buf.find(b"\xff\xd9", a + 2)
+                if b < 0:
+                    if a > 0:
+                        del buf[:a]
+                    break
+                jpg = bytes(buf[a:b + 2])
+                del buf[:b + 2]
+                if len(jpg) > 1000:
+                    LIVE_PUMP["jpeg"] = jpg
+                    LIVE_PUMP["jpeg_at"] = now_ms()
+    except Exception:
+        pass
+    finally:
+        try:
+            if proc is not None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except Exception:
+                    proc.kill()
+        except Exception:
+            pass
+        LIVE_PUMP["proc"] = None
+        LIVE_PUMP["jpeg"] = None
+
+
+def ensure_live_pump():
+    LIVE_PUMP["last_req"] = now_ms()
+    with LIVE_PUMP["lock"]:
+        th = LIVE_PUMP["thread"]
+        proc = LIVE_PUMP["proc"]
+        if proc is not None and proc.poll() is None:
+            return
+        if th is None or not th.is_alive():
+            th = threading.Thread(target=_live_pump_loop, name="lock-live-pump", daemon=True)
+            LIVE_PUMP["thread"] = th
+            th.start()
 
 
 def ha_pull(cfg, st):
@@ -173,7 +249,7 @@ def ha_pull(cfg, st):
     ent = cfg.get("entities") or {}
     st["connected"] = True
     # connected=真实 HA 模式；cameraLive 表示是否有真实摄像头画面（本门锁在 HA 中无 camera 实体）。
-    live_cam = bool(ent.get("lock_camera"))
+    live_cam = bool(ent.get("lock_camera")) or (bool(cfg.get("camera_go2rtc")) and now_ms() < CAMERA_LIVE.get("ok_until", 0))
     st["cameraLive"] = live_cam
     st["demo"] = False
     first = not HA_LOCK_STATE.get("init")
@@ -349,6 +425,12 @@ def ha_pull(cfg, st):
     # 提醒超时自动收起
     if lk.get("alert") and lk.get("alertAt") and now_ms() - lk["alertAt"] > ALERT_SECONDS * 1000:
         lk["alert"] = False
+    # 门锁打开提醒期间预热门锁实时流；提醒关闭且 20 秒无访问后 ffmpeg 会自动停止
+    if cfg.get("camera_go2rtc") and (lk.get("alert") or now_ms() < CAMERA_LIVE.get("ok_until", 0)):
+        try:
+            ensure_live_pump()
+        except Exception:
+            pass
     return st
 
 
@@ -754,6 +836,21 @@ def camera_bytes():
             st, data = _ha_req(cfg, "GET", "/api/camera_proxy/" + str(ent["lock_camera"]), raw=True, timeout=5)
             if st == 200 and data:
                 return data, "image/jpeg"
+        except Exception:
+            pass
+    # 门锁原生实时流：NAS 上 go2rtc 负责 CS2 连接，ffmpeg 按需解码成 ~3fps JPEG（实时帧缓存）
+    if cfg.get("camera_go2rtc"):
+        try:
+            ensure_live_pump()
+            deadline = time.monotonic() + 8.0
+            while time.monotonic() < deadline:
+                jpg = LIVE_PUMP.get("jpeg")
+                if jpg and now_ms() - LIVE_PUMP.get("jpeg_at", 0) < 3500:
+                    CAMERA_LIVE["ok_until"] = now_ms() + 12000
+                    return jpg, "image/jpeg"
+                if LIVE_PUMP.get("proc") is None and LIVE_PUMP.get("thread") is not None and not LIVE_PUMP["thread"].is_alive():
+                    break
+                time.sleep(0.12)
         except Exception:
             pass
     try:

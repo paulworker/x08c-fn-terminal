@@ -109,6 +109,7 @@ public class HomeView extends View {
     private long lastLockFetch = 0;
     private volatile Bitmap lockCamBitmap = null;
     private long lockCamLoadedTs = -1;
+    private long lockCamAt = 0;
     private volatile String lockCamNote = "示意画面";
 
     private final Runnable tick = new Runnable() {
@@ -249,13 +250,17 @@ public class HomeView extends View {
                     lockTime = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(lat));
                     lockEventText = lock.optString("lastEventText", "有人从门外开门");
                     long cts = lock.optLong("cameraTs", 0);
-                    if (alert && (cts != lockCamLoadedTs || lockCamBitmap == null)) {
+                    long camNow = System.currentTimeMillis();
+                    if (alert && (cts != lockCamLoadedTs || lockCamBitmap == null
+                            || (lockCamLive && camNow - lockCamAt >= 700))) {
                         try {
-                            byte[] data = httpGetBytes(homeBase() + "/api/home/camera.jpg?ts=" + cts, 3000);
+                            int camTimeout = (lockCamLive && lockCamBitmap != null && cts == lockCamLoadedTs) ? 3500 : 9000;
+                            byte[] data = httpGetBytes(homeBase() + "/api/home/camera.jpg?ts=" + cts + "&t=" + camNow, camTimeout);
                             Bitmap bmp = BitmapFactory.decodeByteArray(data, 0, data.length);
                             if (bmp != null) {
                                 lockCamBitmap = bmp;
                                 lockCamLoadedTs = cts;
+                                lockCamAt = System.currentTimeMillis();
                             }
                         } catch (Exception ignored) {}
                     }

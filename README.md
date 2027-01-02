@@ -8,7 +8,7 @@
 
 ![首页 · 原色](docs/screenshots/home-light.png)
 
-![版本](https://img.shields.io/badge/version-v2.5.6-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
+![版本](https://img.shields.io/badge/version-v2.5.7-4F6BF0) ![平台](https://img.shields.io/badge/Android-9%20%2F%20API%2028-18243C) ![屏幕](https://img.shields.io/badge/1280×800-landscape-64748B) ![License](https://img.shields.io/badge/license-MIT-10B981)
 
 ## 项目简介
 
@@ -18,7 +18,7 @@
 - 音乐：内置原生播放器，同时接入飞牛音乐与网易云音乐（支持扫码登录）
 - 市场：按飞牛官方应用中心呈现分类、来源筛选、搜索与一键安装
 - 监控：直连 Glances 展示 CPU / 内存 / 负载 / 温度 / 存储 / 网络，以及 GPU 使用率曲线和 GPU 温度
-- 米家：底部「米家」快捷控制页（场景、门锁、台灯、浴霸、扫地机器人、其他设备与最近动态），默认演示模式，配置 `home_bridge.py` 的 `config.json` 后可切换为 Home Assistant 真实模式（台灯、浴霸、扫地机真实控制；门锁通过门状态实体触发首页提醒，无 camera 实体时如实标注「示意画面」）
+- 米家：底部「米家」快捷控制页（场景、门锁、台灯、浴霸、扫地机器人、其他设备与最近动态），默认演示模式，配置 `home_bridge.py` 的 `config.json` 后可切换为 Home Assistant 真实模式（台灯、浴霸、扫地机真实控制；门锁通过门状态实体触发首页提醒）；门锁猫眼另通过 NAS 上的 go2rtc（小米云 CS2 凭证）+ ffmpeg 帧缓存输出真实实时画面，米家页与首页门锁提醒期间约每 0.7 秒刷新，需在米家 App 把实时画面设为「任意时间可查看 / 实时监控模式」，否则回退占位图并如实标注「示意画面」（见 [docs/LIVE_VIEW.md](docs/LIVE_VIEW.md)）
 - 主题：首页一键切换「原色 / 深色」，整套界面同步换肤并记住选择
 
 ## 关于设备名称
@@ -83,11 +83,11 @@
 |---|---|
 | ![播放列表](docs/screenshots/playlist-light.png) | ![曲库](docs/screenshots/library-light.png) |
 
-> 首页、米家与门锁联动为 v2.5.6 最新设计效果或实机画面；音乐、市场、监控、播放列表、曲库为 v2.5.3 实机截图（页面功能未变）。公开仓库中的天气城市、NAS 主机名与家居数据均为示例或已做匿名化处理。
+> 首页、米家与门锁联动为 v2.5.6/v2.5.7 最新设计效果或实机画面（公开仓库中的门锁监控画面已做模糊/示意处理）；音乐、市场、监控、播放列表、曲库为 v2.5.3 实机截图（页面功能未变）。公开仓库中的天气城市、NAS 主机名与家居数据均为示例或已做匿名化处理。
 
 ## 宣传海报
 
-仓库附带整套宣传物料（1600px 宽 PNG，已全部更新为 **v2.5.6 最新界面与官方设备名称**，位于 [`docs/posters/`](docs/posters/)）：
+仓库附带整套宣传物料（1600px 宽 PNG，已全部更新为 **v2.5.7 最新界面与官方设备名称**，位于 [`docs/posters/`](docs/posters/)）：
 
 - 全场景长海报：[`docs/posters/long-poster.png`](docs/posters/long-poster.png)（1600×4400，已重新制作，含米家真实控制与门锁联动）
 - 9 张分图：`00-overview.png` ～ `08-mijia.png`（封面总览、首页、播放、播放列表、曲库、市场、监控、主题、米家）
@@ -100,7 +100,7 @@
 
 ```mermaid
 flowchart LR
-    SPEAKER["Redmi 小爱触屏音箱 8<br/>Android 9 · 飞牛终端 App v2.5.6"]
+    SPEAKER["Redmi 小爱触屏音箱 8<br/>Android 9 · 飞牛终端 App v2.5.7"]
     MARKET["market_bridge.py<br/>:3014（NAS 上）"]
     TRIM["trim-cli / appcenter-cli<br/>（fnOS 登录会话 + sudo）"]
     FN["飞牛 NAS · fnOS<br/>:5666 Web / 飞牛音乐 API"]
@@ -131,13 +131,14 @@ redmi-xiaoai-touch-8-fnterminal/
 │  ├─ res/                                 # 图标与主题
 │  ├─ src/com/x08c/fnterminal/             # 25 个 Java 源文件（含缓存代理、闹钟、节假日/节气、天气类型、GPU 曲线、米家页面与控件；WeatherAnim 为保留但未启用的旧动画实现）
 │  ├─ config/fnterm_prefs.example.xml      # 配置示例（不含任何 Cookie）
-│  └─ dist/x08c-fn-terminal-v2.5.6.apk    # 预编译 APK
+│  └─ dist/x08c-fn-terminal-v2.5.7.apk    # 预编译 APK
 ├─ server/
 │  ├─ market_bridge.py                     # 飞牛市场 / 系统更新 / Hi-Res 转码桥接（:3014）
 │  └─ netease/docker-compose.yml           # 网易云 API 桥接（:3010）
 ├─ scripts/build_apk.sh                    # 无 Gradle 构建脚本
 ├─ docs/
 │  ├─ FLASHING.md                          # 傻瓜刷机教程（BROM 备份 / 解锁 / 刷 2.10.61 测试版）
+│  ├─ LIVE_VIEW.md                         # 门锁猫眼原生实时画面部署（go2rtc CS2 + ffmpeg 帧缓存）
 │  ├─ DEPLOY.md                            # NAS 服务部署说明
 │  ├─ BUILD.md                             # 从源码编译 APK
 │  ├─ ARCHITECTURE.md                      # 模块与接口说明
@@ -156,10 +157,10 @@ redmi-xiaoai-touch-8-fnterminal/
 
 ### 1. 安装 Android 终端
 
-预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.5.6.apk`](app/dist/x08c-fn-terminal-v2.5.6.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
+预编译 APK 位于 [`app/dist/x08c-fn-terminal-v2.5.7.apk`](app/dist/x08c-fn-terminal-v2.5.7.apk)（约 117 KB，Android 9 / API 28，横屏 1280×800）。
 
 ```bash
-adb install -r app/dist/x08c-fn-terminal-v2.5.6.apk
+adb install -r app/dist/x08c-fn-terminal-v2.5.7.apk
 
 # 悬浮「返回终端」按钮权限
 adb shell appops set com.x08c.fnterminal SYSTEM_ALERT_WINDOW allow

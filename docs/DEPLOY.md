@@ -244,3 +244,8 @@ curl -s http://127.0.0.1:3014/api/disks | head -c 600
 - 若硬盘处于待机，`-n standby` 会跳过唤醒并返回「待机 / 未知」，不会影响硬盘健康检查；桥接每 60 秒刷新一次缓存，避免频繁唤醒。
 - 返回的 `health`：`good`=良好，`warn`=良好但存在重映射/待映射/不可校正扇区等关注项（注意），`bad`=SMART 自检未通过（异常），`unknown`=待机或未获取到。
 
+
+
+## 门锁猫眼原生实时画面
+
+见 [`LIVE_VIEW.md`](LIVE_VIEW.md)：NAS 上用 go2rtc（CS2 协议，仅监听 127.0.0.1）连接门锁，`home_bridge.py` 按需调用 ffmpeg 输出实时 JPEG 帧缓存。
