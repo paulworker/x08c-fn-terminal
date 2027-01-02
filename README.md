@@ -47,36 +47,38 @@
 
 ## 界面截图
 
-| 首页 · 原色 | 音乐播放 |
+| 首页 · 原色（v2.5.6 最新效果） | 米家 · 真实模式（实机） |
 |---|---|
-| ![首页](docs/screenshots/home-light.png) | ![播放页](docs/screenshots/player-light.png) |
+| ![首页](docs/screenshots/home-light.png) | ![米家真实模式](docs/screenshots/mijia.png) |
+
+| 首页 · 门锁监控联动（v2.5.6 效果） | 米家 · 原色（v2.5.6 效果） |
+|---|---|
+| ![门锁联动](docs/screenshots/home-alert.png) | ![米家原色](docs/screenshots/mijia-light.png) |
+
+| 米家 · 深色（v2.5.6 效果） | 音乐播放 |
+|---|---|
+| ![米家深色](docs/screenshots/home-dark.png) | ![播放页](docs/screenshots/player-light.png) |
+
+| 飞牛市场 · 官方分类 | 运行监控 |
+|---|---|
+| ![市场](docs/screenshots/market-light.png) | ![监控](docs/screenshots/monitor-dark.png) |
 
 | 播放列表 | 曲库 |
 |---|---|
 | ![播放列表](docs/screenshots/playlist-light.png) | ![曲库](docs/screenshots/library-light.png) |
 
-| 飞牛市场 · 官方分类 | 运行监控 |
-|---|---|
-| ![市场](docs/screenshots/market-light.png) | ![监控](docs/screenshots/monitor-light.png) |
-
-| 深色 · 首页 | 深色 · 播放页 | 深色 · 监控 |
-|---|---|---|
-| ![深色首页](docs/screenshots/home-dark.png) | ![深色播放页](docs/screenshots/player-dark.png) | ![深色监控](docs/screenshots/monitor-dark.png) |
-
-| 米家 · 真实模式（Home Assistant） |
-|---|
-| ![米家真实模式](docs/screenshots/mijia.png) |
-
-> 首页 / 音乐 / 市场 / 监控截图取自 v2.5.3 实机画面（后续版本外观未变），米家截图为 v2.5.6 真实 HA 模式；公开仓库中的天气城市、NAS 主机名与家居数据均为示例或已做匿名化处理。
+> 首页、米家与门锁联动为 v2.5.6 最新设计效果或实机画面；音乐、市场、监控、播放列表、曲库为 v2.5.3 实机截图（页面功能未变）。公开仓库中的天气城市、NAS 主机名与家居数据均为示例或已做匿名化处理。
 
 ## 宣传海报
 
-仓库附带整套宣传物料（1600px 宽 PNG，基于 v2.5.3 实机界面，位于 [`docs/posters/`](docs/posters/)）：
+仓库附带整套宣传物料（1600px 宽 PNG，已全部更新为 **v2.5.6 最新界面与官方设备名称**，位于 [`docs/posters/`](docs/posters/)）：
 
-- 全场景长海报：[`docs/posters/long-poster.png`](docs/posters/long-poster.png)（1600×4400）
-- 8 张分图：`00-overview.png` ～ `07-themes.png`（封面总览、首页、播放、播放列表、曲库、市场、监控、主题）
+- 全场景长海报：[`docs/posters/long-poster.png`](docs/posters/long-poster.png)（1600×4400，已重新制作，含米家真实控制与门锁联动）
+- 9 张分图：`00-overview.png` ～ `08-mijia.png`（封面总览、首页、播放、播放列表、曲库、市场、监控、主题、米家）
 
 ![全场景长海报](docs/posters/long-poster.png)
+
+![米家 · 真实控制](docs/posters/08-mijia.png)
 
 ## 系统架构
 

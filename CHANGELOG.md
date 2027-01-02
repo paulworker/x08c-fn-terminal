@@ -4,7 +4,7 @@
 
 - 米家真实模式适配：`server/home_bridge.py` 支持小米官方 HA 集成的门状态传感器（中文枚举）触发开锁提醒；台灯色温上下限钳制；浴霸照明按 `light` 域控制并支持 `climate.set_temperature` 设定温度；扫地机读取真实状态、电量与充电状态
 - 真实模式首次连接会清理演示动态与未配置的「其他设备」；无摄像头实体时返回 `cameraLive:false`，App 角标如实显示「示意画面」；无其他设备时显示「当前无可控设备」并隐藏空行
-- `docs/posters/` 仍为 v2.5.3 历史物料；新增米家真实模式截图（`docs/screenshots/mijia-real.png`）
+- 全套宣传海报（`docs/posters/` 9 张分图 + 长海报）与 README 截图全部更新为 v2.5.6：新增 `08-mijia.png`，重制长海报，首页/门锁/米家效果图使用最新 6 项导航界面，统一官方设备名称
 - App 版本 v2.5.6（versionCode 30）
 
 ## 名称规范 — 2027-01-02
